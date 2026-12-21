@@ -8,11 +8,7 @@ import {
   type TokenEvent,
   type TokenProvider
 } from '@main/services/token-usage-service'
-import {
-  readTranscriptUsage,
-  type TranscriptUsage
-} from '@main/services/transcript-usage-service'
-import { readCodexUsage } from '@main/services/codex-usage-service'
+import { readSession } from '@main/services/session-reader'
 import { getPtySpawnTime } from '@main/services/pty-manager'
 
 export function registerTokenUsageHandlers(): void {
@@ -35,10 +31,9 @@ export function registerTokenUsageHandlers(): void {
 
   safeHandle(
     'token-usage:context',
-    (_event, cwd: string, tabId?: string, provider?: TokenProvider): TranscriptUsage | null => {
+    (_event, cwd: string, tabId?: string, provider?: TokenProvider) => {
       const sessionStartMs = tabId ? getPtySpawnTime(tabId) : null
-      if (provider === 'codex') return readCodexUsage(cwd, sessionStartMs)
-      return readTranscriptUsage(cwd, sessionStartMs)
+      return readSession({ kind: 'usage', cwd, start: sessionStartMs, provider })
     }
   )
 

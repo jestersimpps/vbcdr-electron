@@ -86,6 +86,7 @@ export interface GitBranch {
 
 export interface StatsCommit {
   hash: string
+  committedAt?: number
   timestamp: number
   authorEmail: string
   authorName: string

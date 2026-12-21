@@ -2,7 +2,6 @@ import { BrowserWindow } from 'electron'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
-import ignore from 'ignore'
 import { GitignoreMatcher, createLimiter, toPosix } from '@main/services/fs-scan-utils'
 import type { FileNode } from '@main/models/types'
 
@@ -30,12 +29,17 @@ function getExt(filePath: string): string {
 
 let watcher: fs.FSWatcher | null = null
 let currentRoot: string | null = null
-let currentShowIgnored = false
+let openFiles = new Set<string>()
+
+export function setOpenFiles(paths: string[]): void {
+  openFiles = new Set(paths.map((file) => path.resolve(file)))
+}
+
 let currentMatcher: GitignoreMatcher | null = null
 const fileDebounce = new Map<string, NodeJS.Timeout>()
 let treeDebounce: NodeJS.Timeout | null = null
 
-const ALWAYS_IGNORE = ['.git', 'node_modules', '.DS_Store']
+const ALWAYS_IGNORE = new Set(['.git', 'node_modules', '.ds_store'])
 const MAX_TREE_NODES = 30000
 const READDIR_CONCURRENCY = 16
 
@@ -45,7 +49,6 @@ export async function readTree(
   maxDepth: number = 10,
   maxNodes: number = MAX_TREE_NODES
 ): Promise<FileNode> {
-  const alwaysIg = ignore().add(ALWAYS_IGNORE)
   const matcher = currentMatcher && currentRoot === rootPath
     ? currentMatcher
     : new GitignoreMatcher(rootPath)
@@ -73,9 +76,9 @@ export async function readTree(
         budget.truncated = true
         break
       }
+      // A skipped directory is never descended into, so checking the name suffices.
+      if (ALWAYS_IGNORE.has(entry.name.toLowerCase())) continue
       const fullPath = path.join(dirPath, entry.name)
-      const rel = toPosix(path.relative(rootPath, fullPath))
-      if (alwaysIg.ignores(rel)) continue
 
       const isDir = entry.isDirectory()
       const isIgnored = matcher.ignores(fullPath, isDir)
@@ -137,7 +140,7 @@ export function isIgnoredPath(
   // and those are by far the highest-volume events in a real repo, so check every
   // segment rather than only the entry name.
   for (const segment of toPosix(rel).split('/')) {
-    if (ALWAYS_IGNORE.includes(segment)) return true
+    if (ALWAYS_IGNORE.has(segment.toLowerCase())) return true
   }
   if (matcher.ignores(filePath, isDirectory)) return true
   return false
@@ -159,47 +162,63 @@ export function isIgnoredPath(
 export function startWatching(rootPath: string, win: BrowserWindow, showIgnored: boolean = false): void {
   stopWatching()
   currentRoot = rootPath
-  currentShowIgnored = showIgnored
   currentMatcher = new GitignoreMatcher(rootPath)
   const matcher = currentMatcher
 
+  const active = (): boolean => !win.isDestroyed() && currentMatcher === matcher
+  let scanning = false
+  let rescanRequested = false
+  const scan = async (): Promise<void> => {
+    treeDebounce = null
+    if (!active()) return
+    if (scanning) {
+      rescanRequested = true
+      return
+    }
+    scanning = true
+    try {
+      const tree = await readTree(rootPath, showIgnored)
+      if (active() && !rescanRequested) win.webContents.send('fs:tree-changed', tree)
+    } catch {
+      // The project may have disappeared while scanning.
+    } finally {
+      scanning = false
+      if (active() && rescanRequested && !treeDebounce) void scan()
+      rescanRequested = false
+    }
+  }
+
   const scheduleTreeRescan = (): void => {
+    if (!active()) return
     if (treeDebounce) clearTimeout(treeDebounce)
-    treeDebounce = setTimeout(() => {
-      treeDebounce = null
-      if (win.isDestroyed() || !currentRoot) return
-      const root = currentRoot
-      const showIgnoredAtFire = currentShowIgnored
-      readTree(root, showIgnoredAtFire).then((tree) => {
-        if (win.isDestroyed() || currentRoot !== root) return
-        win.webContents.send('fs:tree-changed', tree)
-      }).catch(() => {})
-    }, 500)
+    treeDebounce = setTimeout(scan, 500)
   }
 
   const handleChangedFile = (filePath: string): void => {
-    if (BINARY_EXTS.has(getExt(filePath))) return
+    if (!openFiles.has(filePath) || BINARY_EXTS.has(getExt(filePath))) return
     const existing = fileDebounce.get(filePath)
     if (existing) clearTimeout(existing)
-    fileDebounce.set(
-      filePath,
-      setTimeout(() => {
-        fileDebounce.delete(filePath)
-        if (win.isDestroyed()) return
-        try {
-          const content = fs.readFileSync(filePath, 'utf-8')
+    const timer = setTimeout(async () => {
+      try {
+        if (!openFiles.has(filePath)) return
+        const content = await fsp.readFile(filePath, 'utf-8')
+        if (active() && openFiles.has(filePath) && fileDebounce.get(filePath) === timer) {
           win.webContents.send('fs:file-changed', filePath, content)
-        } catch {
-          // file may be temporarily locked, or already gone, during a write
         }
-      }, 150)
-    )
+      } catch {
+        // The file may be locked or gone during an atomic save.
+      } finally {
+        if (fileDebounce.get(filePath) === timer) fileDebounce.delete(filePath)
+      }
+    }, 150)
+    fileDebounce.set(filePath, timer)
   }
 
   const onEvent = (eventType: string, filePath: string): void => {
-    if (win.isDestroyed() || !currentRoot) return
+    if (!active()) return
 
     const isGitignoreFile = path.basename(filePath) === '.gitignore'
+    if (eventType === 'change' && !isGitignoreFile && !openFiles.has(filePath)) return
     if (isGitignoreFile) matcher.invalidateDir(path.dirname(filePath))
 
     // The path may already be gone, so never stat to decide what it was:
@@ -210,6 +229,8 @@ export function startWatching(rootPath: string, win: BrowserWindow, showIgnored:
     }
 
     if (eventType === 'rename') {
+      // Editors often save by replacing the file atomically.
+      handleChangedFile(filePath)
       scheduleTreeRescan()
       return
     }
@@ -223,7 +244,7 @@ export function startWatching(rootPath: string, win: BrowserWindow, showIgnored:
     const w = fs.watch(rootPath, { recursive: true, persistent: true })
     // Without this, an EMFILE/ENOSPC from the watcher becomes an unhandled
     // rejection on the main process - 916 of them in one observed session.
-    w.on('error', () => { stopWatching() })
+    w.on('error', () => { if (currentMatcher === matcher) stopWatching() })
     w.on('change', (eventType, filename) => {
       if (!filename) {
         scheduleTreeRescan()
@@ -241,29 +262,26 @@ export function startWatching(rootPath: string, win: BrowserWindow, showIgnored:
   }
 }
 
-export function readFileContents(filePath: string): FileReadResult {
+export async function readFileContents(filePath: string): Promise<FileReadResult> {
   let stat: fs.Stats
   try {
-    stat = fs.statSync(filePath)
+    stat = await fsp.stat(filePath)
   } catch {
     return { content: '', isBinary: false }
   }
   if (stat.isDirectory()) return { content: '', isBinary: false }
 
   const ext = getExt(filePath)
-  if (IMAGE_EXTS.has(ext)) {
-    return { content: fs.readFileSync(filePath).toString('base64'), isBinary: true }
+  if (IMAGE_EXTS.has(ext) || BASE64_EXTS.has(ext)) {
+    return { content: await fsp.readFile(filePath, 'base64'), isBinary: true }
   }
   if (ext === 'svg') {
-    return { content: fs.readFileSync(filePath, 'utf-8'), isBinary: true }
-  }
-  if (BASE64_EXTS.has(ext)) {
-    return { content: fs.readFileSync(filePath).toString('base64'), isBinary: true }
+    return { content: await fsp.readFile(filePath, 'utf-8'), isBinary: true }
   }
   if (BINARY_EXTS.has(ext)) {
     return { content: '', isBinary: true }
   }
-  const buf = fs.readFileSync(filePath)
+  const buf = await fsp.readFile(filePath)
   if (buf.subarray(0, 8192).includes(0)) {
     return { content: '', isBinary: true }
   }
@@ -277,7 +295,7 @@ export function stopWatching(): void {
   if (watcher) {
     watcher.close()
     watcher = null
-    currentRoot = null
-    currentMatcher = null
   }
+  currentRoot = null
+  currentMatcher = null
 }

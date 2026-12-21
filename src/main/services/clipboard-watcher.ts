@@ -9,7 +9,10 @@ let lastSignature: string | null = null
 let hadImage = false
 
 function signatureOf(image: Electron.NativeImage): string {
-  return createHash('sha1').update(image.toPNG()).digest('hex')
+  // Hash the existing pixels before resizing. Encoding the full screenshot as
+  // PNG on every poll stalls the main thread even when nothing has changed.
+  const { width, height } = image.getSize()
+  return createHash('sha1').update(`${width}x${height}:`).update(image.getBitmap()).digest('hex')
 }
 
 function toThumbnailDataUrl(image: Electron.NativeImage): string {

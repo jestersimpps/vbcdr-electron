@@ -3,6 +3,7 @@ import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { DiffEditor, type Monaco } from '@monaco-editor/react'
 import type { editor as MonacoEditorNS } from 'monaco-editor'
 import { ChevronLeft, ChevronRight, ChevronDown, CloudDownload, CloudUpload, Columns2, File, Folder, GitCommit, GitCompareArrows, Loader2, MessageSquareText, Play, Rows2, RotateCcw, Sparkles, Square, X } from 'lucide-react'
+import { gitLeafPaths } from '@/lib/git-leaves'
 import { useGitStore } from '@/stores/git-store'
 import { useDiffViewStore, type DiffView } from '@/stores/diff-view-store'
 import { useThemeStore } from '@/stores/theme-store'
@@ -58,6 +59,7 @@ interface FileLeaf {
 type TreeNode = DirNode | FileLeaf
 
 function buildTree(files: ChangedFile[]): TreeNode[] {
+  const directories = new Map<string, DirNode>()
   const root: DirNode = { kind: 'dir', name: '', path: '', children: [] }
 
   for (const file of files) {
@@ -66,11 +68,10 @@ function buildTree(files: ChangedFile[]): TreeNode[] {
     for (let i = 0; i < segments.length - 1; i++) {
       const segment = segments[i]
       const segPath = current.path ? `${current.path}/${segment}` : segment
-      let child = current.children.find(
-        (c): c is DirNode => c.kind === 'dir' && c.name === segment
-      )
+      let child = directories.get(segPath)
       if (!child) {
         child = { kind: 'dir', name: segment, path: segPath, children: [] }
+        directories.set(segPath, child)
         current.children.push(child)
       }
       current = child
@@ -258,11 +259,7 @@ export function DiffPanel({ projectId, cwd }: DiffPanelProps): React.ReactElemen
 
   const workingFiles = useMemo<ChangedFile[]>(() => {
     if (!statusMap) return []
-    const allPaths = Object.keys(statusMap).filter((p) => p !== cwd)
-    const leafPaths = allPaths.filter(
-      (p) => !allPaths.some((other) => other !== p && other.startsWith(p + '/'))
-    )
-    return leafPaths
+    return gitLeafPaths(statusMap, cwd)
       .map((absolutePath) => ({
         absolutePath,
         name: basename(absolutePath),

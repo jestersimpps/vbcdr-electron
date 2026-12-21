@@ -18,6 +18,7 @@ interface GitStore {
   driftDismissed: Record<string, boolean>
   conflictsPerProject: Record<string, ConflictInfo[]>
   conflictsDismissedPerProject: Record<string, boolean>
+  loadDashboardStatus: (projectId: string, cwd: string) => Promise<void>
   loadGitData: (projectId: string, cwd: string) => Promise<void>
   loadStatus: (projectId: string, cwd: string) => Promise<void>
   loadRangeFileCounts: (projectId: string, cwd: string) => Promise<void>
@@ -61,6 +62,16 @@ export const useGitStore = create<GitStore>((set, get) => ({
   driftDismissed: {},
   conflictsPerProject: {},
   conflictsDismissedPerProject: {},
+
+  loadDashboardStatus: (projectId, cwd) =>
+    dedupeLoad(`dashboard:${projectId}:${cwd}`, async () => {
+      void window.api.git.registerFetch(projectId, cwd)
+      const [branches] = await Promise.all([window.api.git.branches(cwd), get().loadStatus(projectId, cwd)])
+      set((s) => ({
+        isRepoPerProject: { ...s.isRepoPerProject, [projectId]: true },
+        branchesPerProject: { ...s.branchesPerProject, [projectId]: branches }
+      }))
+    }),
 
   loadGitData: (projectId: string, cwd: string) =>
     dedupeLoad(`data:${projectId}:${cwd}`, async () => {

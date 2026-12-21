@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { gitLeafPaths } from '@/lib/git-leaves'
 import { useGitStore } from '@/stores/git-store'
 import { useProjectStore } from '@/stores/project-store'
 import { useDiffViewStore } from '@/stores/diff-view-store'
@@ -142,7 +143,7 @@ export function GitTree({ projectId, cwd, llmTabProjectId, noRepoContent, onColl
   const isOutgoingSelected = diffView?.kind === 'outgoing'
   const setCenterTab = useEditorStore((s) => s.setCenterTab)
   const statusMap = useGitStore((s) => effectiveProjectId ? s.statusPerProject[effectiveProjectId] : undefined)
-  const { loadGitData } = useGitStore()
+  const loadGitData = useGitStore((s) => s.loadGitData)
 
   const [showBranches, setShowBranches] = useState(false)
 
@@ -183,10 +184,7 @@ export function GitTree({ projectId, cwd, llmTabProjectId, noRepoContent, onColl
 
   const workingPaths = useMemo<string[]>(() => {
     if (!statusMap || !effectivePath) return []
-    const allPaths = Object.keys(statusMap).filter((p) => p !== effectivePath)
-    return allPaths.filter(
-      (p) => !allPaths.some((other) => other !== p && other.startsWith(p + '/'))
-    )
+    return gitLeafPaths(statusMap, effectivePath)
   }, [statusMap, effectivePath])
 
   const workingCount = workingPaths.length

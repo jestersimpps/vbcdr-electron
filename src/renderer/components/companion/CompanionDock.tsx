@@ -78,7 +78,7 @@ const MOOD_BY_MIC: Record<MicStatus, CompanionMood> = {
   error: 'error'
 }
 
-export function CompanionDock(): React.ReactElement {
+export function CompanionDock({ visible }: { visible: boolean }): React.ReactElement {
   const micStatus = useVoiceStore((s) => s.micStatus)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const stageRef = useRef<CompanionStage | null>(null)
@@ -99,6 +99,7 @@ export function CompanionDock(): React.ReactElement {
       .then((stage) => {
         if (disposed) return stage.dispose()
         stageRef.current = stage
+        stage.setPaused(pausedRef.current)
         if (COMPANION_DEMO) {
           stage.onGestureChange((g: CompanionGesture | null) => {
             setLabel(g ? GESTURES[g].label : null)
@@ -213,6 +214,7 @@ export function CompanionDock(): React.ReactElement {
     // Tracked window-wide rather than over the canvas: the dock is small, and
     // the point is that she watches what you are doing elsewhere on screen.
     const onPointerMove = (e: PointerEvent): void => {
+      if (pausedRef.current) return
       const rect = canvasRef.current?.getBoundingClientRect()
       if (!rect || rect.width === 0 || rect.height === 0) return
       const cx = rect.left + rect.width / 2
@@ -237,12 +239,13 @@ export function CompanionDock(): React.ReactElement {
 
   useEffect(() => {
     const setPaused = (next: boolean): void => {
-      pausedRef.current = next
-      stageRef.current?.setPaused(next)
+      pausedRef.current = !visible || next
+      stageRef.current?.setPaused(pausedRef.current)
     }
     const onBlur = (): void => setPaused(true)
     const onFocus = (): void => setPaused(false)
-    const onVisibility = (): void => setPaused(document.hidden)
+    const onVisibility = (): void => setPaused(document.hidden || !document.hasFocus())
+    onVisibility()
 
     window.addEventListener('blur', onBlur)
     window.addEventListener('focus', onFocus)
@@ -252,7 +255,7 @@ export function CompanionDock(): React.ReactElement {
       window.removeEventListener('focus', onFocus)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [])
+  }, [visible])
 
   return (
     <div className="flex h-full flex-col overflow-hidden">

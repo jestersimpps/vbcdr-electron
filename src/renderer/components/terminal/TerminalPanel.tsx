@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { createPortal } from 'react-dom'
 import {
   DndContext,
@@ -24,7 +25,7 @@ import { useEditorStore } from '@/stores/editor-store'
 import { useLayoutStore } from '@/stores/layout-store'
 import { useShortcutHintStore } from '@/stores/shortcut-hint-store'
 import { createWorktreeForProject } from '@/stores/worktree-store'
-import { TerminalInstance, disposeTerminal, applyThemeToAll, searchTerminal, clearTerminalSearch, focusTerminal, getTerminalInstance } from './TerminalInstance'
+import { TerminalInstance, disposeTerminal, searchTerminal, clearTerminalSearch, focusTerminal, getTerminalInstance } from './TerminalInstance'
 import { Plus, X, ChevronUp, ChevronDown, ArrowDownToLine, ArrowDownFromLine, Trash2, RotateCw, ImagePlus, Zap, Palette, Sparkles, History, FolderOpen, FolderGit2, Workflow } from 'lucide-react'
 import { SessionHistoryModal } from './SessionHistoryModal'
 import { CloseWorktreeTabModal } from './CloseWorktreeTabModal'
@@ -51,7 +52,6 @@ import { formatTokens, tokenBarFill } from '@/lib/token-display'
 const SortableTerminalTab = memo(function SortableTerminalTab({
   tab,
   isActive,
-  status,
   color,
   onSelect,
   onClose,
@@ -59,12 +59,12 @@ const SortableTerminalTab = memo(function SortableTerminalTab({
 }: {
   tab: TerminalTab
   isActive: boolean
-  status: 'idle' | 'busy' | undefined
   color: string | undefined
   onSelect: (tabId: string) => void
   onClose: (tabId: string) => void
   shortcutNumber?: number
 }): React.ReactElement {
+  const status = useTerminalStore((s) => s.tabStatuses[tab.id])
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: tab.id })
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
@@ -120,6 +120,45 @@ const SortableTerminalTab = memo(function SortableTerminalTab({
   )
 })
 
+// The one-second velocity sample only needs to render this strip.
+function TokenUsageBar({ tabId }: { tabId: string }): React.ReactElement {
+  const tokens = useTerminalStore((s) => s.tokenUsagePerTab[tabId])
+  const tokenCap = useLayoutStore((s) => s.tokenCap)
+  const themeId = useThemeStore((s) => s.getTerminalThemeId())
+  const { velocityPerSample, tokensPerMinute } = useTokenVelocity(tabId)
+  const pending = tokens == null
+  const pct = pending ? 0 : Math.min(tokens / tokenCap, 1)
+  const theme = getTerminalTheme(themeId)
+  const fill = pending ? '#71717a' : tokenBarFill(pct, theme)
+  return (
+    <div className="flex items-center gap-2 border-b border-zinc-800 bg-zinc-900/60 px-2 py-0.5">
+      <Zap size={10} className="shrink-0" style={{ color: `${fill}80` }} />
+      <div className={cn('relative h-1.5 flex-1 overflow-hidden rounded-full bg-zinc-800', pending && 'animate-pulse')}>
+        {!pending && (
+          <div
+            className="absolute inset-y-0 left-0 rounded-full transition-all duration-500"
+            style={{ width: `${pct * 100}%`, backgroundColor: fill }}
+          />
+        )}
+      </div>
+      {velocityPerSample.length >= 2 && (
+        <div
+          className="flex items-center gap-1"
+          title={`${tokensPerMinute.toLocaleString()} tokens/min (last 60s)`}
+        >
+          <Sparkline values={velocityPerSample} color={fill} fillColor={`${fill}20`} />
+          <span className="shrink-0 text-micro tabular-nums" style={{ color: `${fill}aa` }}>
+            {formatTokens(tokensPerMinute)}/min
+          </span>
+        </div>
+      )}
+      <span className="shrink-0 text-micro tabular-nums" style={{ color: `${fill}aa` }}>
+        {pending ? '…' : formatTokens(tokens)} / {formatTokens(tokenCap)}
+      </span>
+    </div>
+  )
+}
+
 interface TerminalPanelProps {
   global?: boolean
   ownerOverride?: { id: string; cwd: string }
@@ -143,21 +182,18 @@ export function TerminalPanel({ global = false, ownerOverride }: TerminalPanelPr
   const hasOwner = !!ownerOverride || global || !!activeProject
   const isCustomOwner = !!ownerOverride || global
 
-  const tabs = useTerminalStore((s) => s.tabs)
+  const projectTabs = useTerminalStore(useShallow((s) => s.tabs.filter((t) => t.projectId === ownerId)))
+  const activeTabId = useTerminalStore((s) => ownerId ? s.activeTabPerProject[ownerId] || null : null)
+  const autoScroll = useTerminalStore((s) => activeTabId ? s.autoScrollPerTab[activeTabId] ?? true : true)
   const terminalNumbersVisible = useShortcutHintStore((s) => s.terminalNumbersVisible)
-  const activeTabPerProject = useTerminalStore((s) => s.activeTabPerProject)
-  const tabStatuses = useTerminalStore((s) => s.tabStatuses)
-  const tokenUsagePerTab = useTerminalStore((s) => s.tokenUsagePerTab)
   const createTab = useTerminalStore((s) => s.createTab)
   const closeTab = useTerminalStore((s) => s.closeTab)
   const replaceTab = useTerminalStore((s) => s.replaceTab)
   const setActiveTab = useTerminalStore((s) => s.setActiveTab)
   const initProject = useTerminalStore((s) => s.initProject)
   const reorderTabs = useTerminalStore((s) => s.reorderTabs)
-  const autoScrollPerTab = useTerminalStore((s) => s.autoScrollPerTab)
   const setAutoScroll = useTerminalStore((s) => s.setAutoScroll)
 
-  const fullThemeId = useThemeStore((s) => s.getFullThemeId())
   const terminalThemeId = useThemeStore((s) => s.terminalThemeId)
   const setTerminalTheme = useThemeStore((s) => s.setTerminalTheme)
   const [terminalThemeOpen, setTerminalThemeOpen] = useState(false)
@@ -179,11 +215,6 @@ export function TerminalPanel({ global = false, ownerOverride }: TerminalPanelPr
     }
   }, [global])
 
-  const projectTabs = useMemo(
-    () => tabs.filter((t) => t.projectId === ownerId),
-    [tabs, ownerId]
-  )
-  const activeTabId = ownerId ? (activeTabPerProject[ownerId] || null) : null
   const activeTab = useMemo(
     () => projectTabs.find((t) => t.id === activeTabId),
     [projectTabs, activeTabId]
@@ -220,7 +251,6 @@ export function TerminalPanel({ global = false, ownerOverride }: TerminalPanelPr
   )
   const activeColor = activeTab ? colorForTab(activeTab) : undefined
   const tokenVelocityTabId = activeTab?.initialCommand ? activeTabId : null
-  const { velocityPerSample, tokensPerMinute } = useTokenVelocity(tokenVelocityTabId)
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent): void => {
@@ -243,11 +273,6 @@ export function TerminalPanel({ global = false, ownerOverride }: TerminalPanelPr
       entry.terminal.focus()
     }
   }, [activeTabId])
-
-  useEffect(() => {
-    applyThemeToAll(useThemeStore.getState().getTerminalThemeId())
-  }, [fullThemeId, terminalThemeId])
-
 
   useEffect(() => {
     if (!activeTabId) return
@@ -376,7 +401,6 @@ export function TerminalPanel({ global = false, ownerOverride }: TerminalPanelPr
     if (ownerId) setActiveTab(ownerId, tabId)
   }, [ownerId, setActiveTab])
 
-  const tokenCap = useLayoutStore((s) => s.tokenCap)
   // Only the project-owned panel polls and dispatches. The workspace grid keeps
   // its TerminalPanel mounted-but-hidden, so a global/override panel on screen at
   // the same time would double the 2s context poll and race the queue runner.
@@ -402,7 +426,6 @@ export function TerminalPanel({ global = false, ownerOverride }: TerminalPanelPr
                   key={tab.id}
                   tab={tab}
                   isActive={activeTabId === tab.id}
-                  status={tabStatuses[tab.id]}
                   color={colorForTab(tab)}
                   onSelect={handleSelectTab}
                   onClose={handleCloseTab}
@@ -506,30 +529,25 @@ export function TerminalPanel({ global = false, ownerOverride }: TerminalPanelPr
           <ChevronDown size={16} />
         </button>
         <div className="mx-0.5 h-3.5 w-px bg-zinc-700" />
-        {(() => {
-          const autoScroll = activeTabId ? (autoScrollPerTab[activeTabId] ?? true) : true
-          return (
-            <button
-              onClick={() => {
-                if (!activeTabId) return
-                const next = !autoScroll
-                setAutoScroll(activeTabId, next)
-                if (next) scrollToBottom()
-              }}
-              disabled={!activeTabId}
-              onMouseDown={(e) => e.preventDefault()}
-              className={cn(
-                'rounded p-1.5 transition-colors disabled:opacity-30',
-                autoScroll
-                  ? 'text-zinc-400 hover:bg-zinc-700 hover:text-zinc-200'
-                  : 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700'
-              )}
-              title={autoScroll ? 'Auto-scroll on (click to pin position)' : 'Auto-scroll off (click to follow output)'}
-            >
-              {autoScroll ? <ArrowDownToLine size={16} /> : <ArrowDownFromLine size={16} />}
-            </button>
-          )
-        })()}
+        <button
+          onClick={() => {
+            if (!activeTabId) return
+            const next = !autoScroll
+            setAutoScroll(activeTabId, next)
+            if (next) scrollToBottom()
+          }}
+          disabled={!activeTabId}
+          onMouseDown={(e) => e.preventDefault()}
+          className={cn(
+            'rounded p-1.5 transition-colors disabled:opacity-30',
+            autoScroll
+              ? 'text-zinc-400 hover:bg-zinc-700 hover:text-zinc-200'
+              : 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700'
+          )}
+          title={autoScroll ? 'Auto-scroll on (click to pin position)' : 'Auto-scroll off (click to follow output)'}
+        >
+          {autoScroll ? <ArrowDownToLine size={16} /> : <ArrowDownFromLine size={16} />}
+        </button>
         <button
           onClick={() => {
             if (!activeTabId) return
@@ -616,7 +634,6 @@ export function TerminalPanel({ global = false, ownerOverride }: TerminalPanelPr
                     key={opt.id}
                     onClick={() => {
                       setTerminalTheme(opt.id)
-                      applyThemeToAll(opt.id || useThemeStore.getState().getTerminalThemeId())
                       setTerminalThemeOpen(false)
                     }}
                     className={cn(
@@ -635,40 +652,9 @@ export function TerminalPanel({ global = false, ownerOverride }: TerminalPanelPr
         )}
       </div>
 
-      {activeTab?.initialCommand && llmCapabilities.usage && (() => {
-        const tokens = tokenUsagePerTab[activeTab.id]
-        const pending = tokens == null
-        const pct = pending ? 0 : Math.min(tokens / tokenCap, 1)
-        const theme = getTerminalTheme(useThemeStore.getState().getTerminalThemeId())
-        const fill = pending ? '#71717a' : tokenBarFill(pct, theme)
-        return (
-          <div className="flex items-center gap-2 border-b border-zinc-800 bg-zinc-900/60 px-2 py-0.5">
-            <Zap size={10} className="shrink-0" style={{ color: `${fill}80` }} />
-            <div className={cn('relative h-1.5 flex-1 overflow-hidden rounded-full bg-zinc-800', pending && 'animate-pulse')}>
-              {!pending && (
-                <div
-                  className="absolute inset-y-0 left-0 rounded-full transition-all duration-500"
-                  style={{ width: `${pct * 100}%`, backgroundColor: fill }}
-                />
-              )}
-            </div>
-            {velocityPerSample.length >= 2 && (
-              <div
-                className="flex items-center gap-1"
-                title={`${tokensPerMinute.toLocaleString()} tokens/min (last 60s)`}
-              >
-                <Sparkline values={velocityPerSample} color={fill} fillColor={`${fill}20`} />
-                <span className="shrink-0 text-micro tabular-nums" style={{ color: `${fill}aa` }}>
-                  {formatTokens(tokensPerMinute)}/min
-                </span>
-              </div>
-            )}
-            <span className="shrink-0 text-micro tabular-nums" style={{ color: `${fill}aa` }}>
-              {pending ? '…' : formatTokens(tokens)} / {formatTokens(tokenCap)}
-            </span>
-          </div>
-        )
-      })()}
+      {activeTab?.initialCommand && llmCapabilities.usage && (
+        <TokenUsageBar tabId={activeTab.id} />
+      )}
 
       <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
         {projectTabs.length === 0 && (

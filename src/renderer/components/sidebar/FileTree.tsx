@@ -382,7 +382,8 @@ export function FileTree({
   const defaultFileOpened = useRef(false)
 
   useEffect(() => {
-    if (!rootPath) return
+    // App loads the workspace tree once for both the palette and sidebar.
+    if (!isOverride || !rootPath) return
     if (!tree) {
       loadTree(treeKey, rootPath, showIgnored)
     }

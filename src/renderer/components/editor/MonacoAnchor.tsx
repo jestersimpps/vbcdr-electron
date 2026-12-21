@@ -1,14 +1,21 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useProjectStore } from '@/stores/project-store'
 import { loader } from '@monaco-editor/react'
 import type { editor } from 'monaco-editor'
 import { registerMonacoThemes } from '@/config/monaco-theme-registry'
 import { applyDiagnosticsOptions } from '@/services/monaco-diagnostics'
 
 export function MonacoAnchor(): React.ReactElement {
+  // Start loading Monaco with the first workspace and keep the anchor alive
+  // across project switches, including a return to the dashboard.
+  const needed = useProjectStore((s) => !!s.activeProjectId || s.claudePageActive)
+  const [started, setStarted] = useState(needed)
+  useEffect(() => { if (needed) setStarted(true) }, [needed])
   const hostRef = useRef<HTMLDivElement | null>(null)
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null)
 
   useEffect(() => {
+    if (!started) return
     let cancelled = false
     const init = loader.init()
     init
@@ -35,7 +42,7 @@ export function MonacoAnchor(): React.ReactElement {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [started])
 
   return (
     <div

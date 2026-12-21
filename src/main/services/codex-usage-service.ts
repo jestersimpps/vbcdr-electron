@@ -23,6 +23,8 @@ interface RolloutFile {
   mtimeMs: number
   birthtimeMs: number
   compressed: boolean
+  size: number
+  ctimeMs: number
 }
 
 function collectRollouts(root: string): RolloutFile[] {
@@ -49,6 +51,8 @@ function collectRollouts(root: string): RolloutFile[] {
           path: full,
           mtimeMs: stat.mtimeMs,
           birthtimeMs: stat.birthtimeMs,
+          size: stat.size,
+          ctimeMs: stat.ctimeMs,
           compressed: ent.name.endsWith('.zst')
         })
       } catch {
@@ -181,7 +185,6 @@ function cwdOf(tail: string): string | null {
 }
 
 function readHead(file: RolloutFile): string {
-  if (file.compressed) return readTail(file).slice(0, TAIL_BYTES)
   try {
     const fd = fs.openSync(file.path, 'r')
     try {
@@ -194,6 +197,39 @@ function readHead(file: RolloutFile): string {
   } catch {
     return ''
   }
+}
+
+// Polls revisit the same recent rollouts. Retain the parsed fields only, never
+// a multi-megabyte transcript, and decompress a changed archive just once.
+interface RolloutInfo {
+  cwd: string | null
+  usage: CodexUsage | null
+}
+
+const recent = new Map<string, { file: RolloutFile; info: RolloutInfo }>()
+
+function rolloutInfo(file: RolloutFile): RolloutInfo | null {
+  const cached = recent.get(file.path)
+  if (cached && cached.file.mtimeMs === file.mtimeMs && cached.file.ctimeMs === file.ctimeMs &&
+      cached.file.size === file.size) return cached.info
+
+  const archive = file.compressed ? readTail(file) : null
+  const head = archive !== null ? archive.slice(0, TAIL_BYTES) : readHead(file)
+  if (!head) return null
+  const tail = archive ?? (file.size <= TAIL_BYTES ? head : readTail(file))
+  if (!tail) return null
+  const usage = findUsageInTail(tail)
+  const info = {
+    cwd: cwdOf(head),
+    usage: usage && {
+      contextTokens: usage.contextTokens,
+      model: findModelInHead(head),
+      contextCap: usage.contextCap ?? DEFAULT_CAP
+    }
+  }
+  if (recent.size >= 32) recent.delete(recent.keys().next().value!)
+  recent.set(file.path, { file, info })
+  return info
 }
 
 export function readCodexUsage(cwd: string, sessionStartMs?: number | null): CodexUsage | null {
@@ -217,18 +253,9 @@ export function readCodexUsage(cwd: string, sessionStartMs?: number | null): Cod
       if (checked >= MAX_CANDIDATE_FILES) break
       scanned.add(file.path)
       checked++
-      const head = readHead(file)
-      const sessionCwd = cwdOf(head)
-      if (sessionCwd && path.resolve(sessionCwd) !== target) continue
-      const tail = readTail(file)
-      if (!tail) continue
-      const usage = findUsageInTail(tail)
-      if (!usage) continue
-      return {
-        contextTokens: usage.contextTokens,
-        model: findModelInHead(head),
-        contextCap: usage.contextCap ?? DEFAULT_CAP
-      }
+      const info = rolloutInfo(file)
+      if (!info?.usage || (info.cwd && path.resolve(info.cwd) !== target)) continue
+      return info.usage
     }
   }
   return null

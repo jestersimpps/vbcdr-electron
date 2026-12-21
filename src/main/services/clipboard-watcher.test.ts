@@ -10,7 +10,7 @@ vi.mock('electron', () => ({
 
 interface FakeImage {
   isEmpty: () => boolean
-  toPNG: () => Buffer
+  getBitmap: () => Buffer
   getSize: () => { width: number; height: number }
   resize: (opts: { width: number }) => FakeImage
   toDataURL: () => string
@@ -19,7 +19,7 @@ interface FakeImage {
 function makeEmptyImage(): FakeImage {
   return {
     isEmpty: () => true,
-    toPNG: () => Buffer.alloc(0),
+    getBitmap: () => Buffer.alloc(0),
     getSize: () => ({ width: 0, height: 0 }),
     resize: () => makeEmptyImage(),
     toDataURL: () => ''
@@ -29,7 +29,7 @@ function makeEmptyImage(): FakeImage {
 function makeImage(content: string, width = 100): FakeImage {
   return {
     isEmpty: () => false,
-    toPNG: () => Buffer.from(content),
+    getBitmap: () => Buffer.from(content),
     getSize: () => ({ width, height: 50 }),
     resize: ({ width: w }) => makeImage(`${content}@${w}`, w),
     toDataURL: () => `data:${content}`

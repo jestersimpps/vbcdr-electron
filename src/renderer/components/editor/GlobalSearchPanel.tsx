@@ -99,7 +99,7 @@ export function GlobalSearchPanel(): React.ReactElement | null {
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const monacoRef = useRef<MonacoLike | null>(null)
+  const [monaco, setMonaco] = useState<MonacoLike | null>(null)
 
   const activeProjectId = useProjectStore((s) => s.activeProjectId)
   const projects = useProjectStore((s) => s.projects)
@@ -124,12 +124,13 @@ export function GlobalSearchPanel(): React.ReactElement | null {
   const setPendingRevealLine = useEditorStore((s) => s.setPendingRevealLine)
 
   useEffect(() => {
+    if (!open || monaco) return
     let cancelled = false
     loader.init().then((m) => {
-      if (!cancelled) monacoRef.current = m as unknown as MonacoLike
+      if (!cancelled) setMonaco(m as unknown as MonacoLike)
     }).catch(() => {})
     return () => { cancelled = true }
-  }, [])
+  }, [open, monaco])
 
   useEffect(() => {
     const handleToggle = (): void => {
@@ -218,8 +219,7 @@ export function GlobalSearchPanel(): React.ReactElement | null {
   }, [selectedIdx])
 
   useEffect(() => {
-    const monaco = monacoRef.current
-    if (!monaco) return
+    if (!open || !monaco) return
     try {
       monaco.editor.setTheme(monacoThemeName)
     } catch {
@@ -242,7 +242,7 @@ export function GlobalSearchPanel(): React.ReactElement | null {
     }
     void work()
     return () => { cancelled = true }
-  }, [flatHits, query, monacoThemeName])
+  }, [open, monaco, flatHits, query, monacoThemeName])
 
   const openHit = useCallback((hit: typeof flatHits[number]) => {
     if (!activeProjectId || !activeProject) return

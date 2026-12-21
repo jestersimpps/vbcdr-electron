@@ -3,7 +3,7 @@ import fsp from 'fs/promises'
 import path from 'path'
 import { BrowserWindow, clipboard, dialog, shell } from 'electron'
 import Store from 'electron-store'
-import { readTree, readFileContents, startWatching, stopWatching } from '@main/services/file-watcher'
+import { readTree, readFileContents, setOpenFiles, startWatching, stopWatching } from '@main/services/file-watcher'
 import type { FileReadResult } from '@main/services/file-watcher'
 import { GitignoreMatcher, createLimiter } from '@main/services/fs-scan-utils'
 import type { FileNode, Project, SearchResult } from '@main/models/types'
@@ -139,7 +139,9 @@ export function registerFilesystemHandlers(): void {
     if (win) startWatching(rootPath, win, showIgnored)
   })
 
-  safeHandle('fs:read-file', (_event, filePath: string): FileReadResult => {
+  safeHandle('fs:set-open-files', (_event, paths: string[]): void => setOpenFiles(paths))
+
+  safeHandle('fs:read-file', (_event, filePath: string): Promise<FileReadResult> => {
     const resolved = path.resolve(filePath)
     if (!isWithinProjectRoot(resolved)) throw new Error('Path outside project root')
     return readFileContents(resolved)

@@ -293,7 +293,6 @@ export async function createCompanionStage(
 
   const tick = (now: number): void => {
     frame = requestAnimationFrame(tick)
-    if (paused) return
     if (now - last < 1000 / IDLE_FPS) return
     last = now
 
@@ -433,8 +432,13 @@ export async function createCompanionStage(
       mood = next
     },
     setPaused(next) {
+      if (paused === next) return
       paused = next
-      if (!next) clock.getDelta()
+      if (paused) cancelAnimationFrame(frame)
+      else {
+        clock.getDelta()
+        frame = requestAnimationFrame(tick)
+      }
     },
     playGesture(next) {
       if (active && GESTURES[active].priority > GESTURES[next].priority) return

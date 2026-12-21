@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import { GitCommit, Bot, Loader2 } from 'lucide-react'
 import { useProjectStore } from '@/stores/project-store'
 import {
@@ -9,89 +9,21 @@ import {
   type AgentSession,
   type ProjectCommitsInput
 } from '@/lib/activity-log'
-import type { StatsCommit } from '@/models/types'
+import { LOG_DAYS } from '@/hooks/useDashboardHistory'
 import { cn } from '@/lib/utils'
 
-const LOG_DAYS = 30
-
-interface ArchivedProjectInfo {
-  id: string
-  name: string
-  path: string
-  archivedAt: number
-}
-
 interface ActivityLogProps {
+  commitsByProject: ProjectCommitsInput[]
+  sessions: AgentSession[]
+  loading: boolean
   onExportReady?: (exportFn: (() => Promise<void>) | null, hasData: boolean) => void
 }
 
-export function ActivityLog({ onExportReady }: ActivityLogProps): React.ReactElement {
-  const projects = useProjectStore((s) => s.projects)
+export function ActivityLog({ commitsByProject, sessions, loading, onExportReady }: ActivityLogProps): React.ReactElement {
   const setActiveProject = useProjectStore((s) => s.setActiveProject)
-  const [commitsByProject, setCommitsByProject] = useState<ProjectCommitsInput[]>([])
-  const [sessions, setSessions] = useState<AgentSession[]>([])
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    let cancelled = false
-
-    const load = async (): Promise<void> => {
-      setLoading(true)
-      const sinceIso = new Date(Date.now() - LOG_DAYS * 86_400_000).toISOString()
-
-      const archived = (await window.api.projects
-        .listArchived()
-        .catch(() => [])) as ArchivedProjectInfo[]
-      const activeIds = new Set(projects.map((p) => p.id))
-      const all = [
-        ...projects.map((p) => ({ id: p.id, name: p.name, path: p.path })),
-        ...archived
-          .filter((a) => !activeIds.has(a.id))
-          .map((a) => ({ id: a.id, name: `${a.name} (archived)`, path: a.path }))
-      ]
-
-      const [commitRows, sessionRows] = await Promise.all([
-        Promise.all(
-          all.map(async (p): Promise<ProjectCommitsInput | null> => {
-            try {
-              if (!(await window.api.git.isRepo(p.path))) return null
-              const [commits, userEmail] = await Promise.all([
-                window.api.git.commitsSince(p.path, sinceIso) as Promise<StatsCommit[]>,
-                window.api.git.userEmail(p.path) as Promise<string>
-              ])
-              return {
-                projectId: p.id,
-                projectName: p.name,
-                projectPath: p.path,
-                commits: userEmail
-                  ? commits.filter((c) => c.authorEmail === userEmail)
-                  : commits
-              }
-            } catch {
-              return null
-            }
-          })
-        ),
-        window.api.sessionSummary
-          .list(all.map((p) => p.path), sinceIso)
-          .catch(() => []) as Promise<AgentSession[]>
-      ])
-
-      if (cancelled) return
-      setCommitsByProject(commitRows.filter((r): r is ProjectCommitsInput => r !== null))
-      setSessions(sessionRows)
-      setLoading(false)
-    }
-
-    void load()
-    return () => {
-      cancelled = true
-    }
-  }, [projects])
-
   const days = useMemo(
-    () => buildActivityLog(commitsByProject, sessions),
-    [commitsByProject, sessions]
+    () => loading ? [] : buildActivityLog(commitsByProject, sessions),
+    [commitsByProject, sessions, loading]
   )
 
   const exportLog = async (): Promise<void> => {
@@ -101,8 +33,8 @@ export function ActivityLog({ onExportReady }: ActivityLogProps): React.ReactEle
   }
 
   useEffect(() => {
-    onExportReady?.(exportLog, days.length > 0)
-  }, [days, onExportReady])
+    onExportReady?.(exportLog, !loading && days.length > 0)
+  }, [days, loading, onExportReady])
 
   if (loading) {
     return (

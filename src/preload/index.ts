@@ -80,6 +80,7 @@ const api = {
         ipcRenderer.removeListener('fs:tree-changed', handler)
       }
     },
+    setOpenFiles: (paths: string[]) => ipcRenderer.invoke('fs:set-open-files', paths) as Promise<void>,
     onFileChanged: (callback: (path: string, content: string) => void) => {
       const handler = (_event: Electron.IpcRendererEvent, path: string, content: string) =>
         callback(path, content)
