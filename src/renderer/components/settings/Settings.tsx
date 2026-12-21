@@ -27,6 +27,7 @@ const TABS: { id: SettingsTab; label: string; icon: LucideIcon }[] = [
   { id: 'permissions', label: 'Permissions', icon: Shield }
 ]
 
+const appIcon = new URL('../../../../resources/icon.svg', import.meta.url).href
 const TAB_STORAGE_KEY = 'vbcdr-settings-tab'
 
 function loadInitialTab(): SettingsTab {
@@ -49,7 +50,11 @@ export function Settings(): React.ReactElement {
     <div className="min-h-full w-full p-6 text-zinc-200">
       <div className="mx-auto max-w-6xl space-y-6">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-title font-semibold">Settings</h1>
+          <img src={appIcon} width={32} height={32} alt="" />
+          <h1 className="text-title font-semibold">
+            <span className="font-bold tracking-tight">vbcdr</span>{' '}
+            <span className="font-normal text-zinc-400">Settings</span>
+          </h1>
         </div>
 
         <div className="flex flex-wrap gap-1 border-b border-zinc-800">

@@ -1,12 +1,12 @@
-<img src="docs/robot.png" alt="" width="150" align="right">
+<img src="resources/icon.png" alt="" width="96" align="right">
 
-# vbcdr — the first AIDE
+# vbcdr
 
 [![Build](https://github.com/jestersimpps/vbcdr-electron/actions/workflows/build.yml/badge.svg)](https://github.com/jestersimpps/vbcdr-electron/actions/workflows/build.yml)
 
-**An AIDE for developers who vibe**
+**Every agent. One window.**
 
-A desktop environment built around terminal AI agents, not traditional code editing
+An open-source desktop IDE for terminal agents. Run agents side by side, review diffs, and manage Git worktrees.
 
 **Download at [vbcdr.io](https://www.vbcdr.io/)**
 

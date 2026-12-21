@@ -1,7 +1,7 @@
 {
   "name": "vbcdr",
   "version": "1.1.120",
-  "description": "Desktop vibe coding environment for Claude Code developers",
+  "description": "Open-source desktop IDE for terminal agents",
   "license": "AGPL-3.0-or-later",
   "author": {
     "name": "jo vinkenroye",
@@ -33,6 +33,7 @@
     },
     "files": [
       "out/**/*",
+      "resources/icon.png",
       "node_modules/**/*",
       "package.json",
       "!node_modules/onnxruntime-web/**",
