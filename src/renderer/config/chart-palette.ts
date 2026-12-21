@@ -37,18 +37,21 @@ const DEFAULT_CHART_STYLE: ChartStyle = {
   pieStroke: undefined
 }
 
-const TELETEXT_CHART_STYLE: Omit<ChartStyle, 'cursorFill' | 'pieStroke'> = {
-  barRadius: 0,
-  gridDash: undefined,
-  gridOpacity: 0.35,
-  areaTopOpacity: 0.35,
-  areaBottomOpacity: 0.35,
-  pieGap: 0
-}
-
 const CHART_OVERRIDES: Record<string, Partial<ChartPalette>> = {
-  'vbcdr-dark': { ...TELETEXT_CHART_STYLE, cursorFill: 'rgba(31,60,255,0.25)', pieStroke: '#000000', emptyCell: '#060c33' },
-  'vbcdr-light': { ...TELETEXT_CHART_STYLE, cursorFill: 'rgba(31,60,255,0.12)', pieStroke: '#ffffff', emptyCell: '#eef0ff' }
+  'vbcdr-dark': {
+    cursorFill: 'rgba(255,191,68,0.12)',
+    heatmapBase: '#ffbf44',
+    emptyCell: '#1c1e22',
+    grid: '#2b2d31',
+    tooltipBorder: '#414349'
+  },
+  'vbcdr-light': {
+    cursorFill: 'rgba(138,76,0,0.10)',
+    heatmapBase: '#8a4c00',
+    emptyCell: '#f0ede6',
+    grid: '#dedbd4',
+    tooltipBorder: '#c4bfb5'
+  }
 }
 
 export function getChartPalette(themeId: string): ChartPalette {

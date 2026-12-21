@@ -1,0 +1,133 @@
+:root.vbcdr-dark {
+  color-scheme: dark;
+  --vb-bg-primary-rgb: 12, 13, 15;
+  --vb-bg-secondary-rgb: 20, 21, 24;
+  --vb-bg-elevated-rgb: 28, 30, 34;
+  --vb-bg-subtle-rgb: 41, 44, 49;
+  --vb-text-1-rgb: 245, 244, 239;
+  --vb-text-2-rgb: 172, 175, 183;
+  --vb-text-3-rgb: 149, 154, 164;
+  --vb-border-1: #2b2d31;
+  --vb-border-2: #414349;
+  --vb-accent: #ffbf44;
+  --vb-action-hover: #ffd179;
+  --vb-action-ink: #201506;
+  --vb-success: #81da9a;
+  --vb-error: #ff8478;
+  --vb-info: #83ced8;
+  --vb-purple: #c4a4ef;
+}
+
+:root.vbcdr-light {
+  color-scheme: light;
+  --vb-bg-primary-rgb: 255, 253, 248;
+  --vb-bg-secondary-rgb: 248, 246, 241;
+  --vb-bg-elevated-rgb: 240, 237, 230;
+  --vb-bg-subtle-rgb: 232, 228, 220;
+  --vb-text-1-rgb: 34, 35, 39;
+  --vb-text-2-rgb: 80, 83, 91;
+  --vb-text-3-rgb: 98, 99, 107;
+  --vb-border-1: #dedbd4;
+  --vb-border-2: #c4bfb5;
+  --vb-accent: #8a4c00;
+  --vb-action-hover: #713e00;
+  --vb-action-ink: #fffdf8;
+  --vb-success: #17653d;
+  --vb-error: #a5342e;
+  --vb-info: #076671;
+  --vb-purple: #794397;
+}
+
+:root:is(.vbcdr-dark, .vbcdr-light) {
+  --vb-bg-primary: rgb(var(--vb-bg-primary-rgb));
+  --vb-bg-secondary: rgb(var(--vb-bg-secondary-rgb));
+  --vb-bg-elevated: rgb(var(--vb-bg-elevated-rgb));
+  --vb-bg-subtle: rgb(var(--vb-bg-subtle-rgb));
+  --vb-text-1: rgb(var(--vb-text-1-rgb));
+  --vb-text-2: rgb(var(--vb-text-2-rgb));
+  --vb-text-3: rgb(var(--vb-text-3-rgb));
+
+  /* Tailwind uses these for opacity variants as well as solid fills. */
+  --color-zinc-950: var(--vb-bg-primary);
+  --color-zinc-900: var(--vb-bg-secondary);
+  --color-zinc-800: var(--vb-bg-elevated);
+  --color-zinc-700: var(--vb-bg-subtle);
+  --color-zinc-600: var(--vb-text-3);
+  --color-zinc-500: var(--vb-text-3);
+  --color-zinc-400: var(--vb-text-2);
+  --color-zinc-300: var(--vb-text-1);
+  --color-zinc-200: var(--vb-text-1);
+  --color-zinc-100: var(--vb-text-1);
+  --color-zinc-50: var(--vb-text-1);
+
+  --color-blue-400: var(--vb-accent);
+  --color-blue-500: var(--vb-accent);
+  --color-blue-600: var(--vb-accent);
+  --color-indigo-500: var(--vb-accent);
+  --color-indigo-600: var(--vb-accent);
+  --color-sky-400: var(--vb-info);
+  --color-teal-400: var(--vb-info);
+  --color-emerald-300: var(--vb-success);
+  --color-emerald-400: var(--vb-success);
+  --color-emerald-500: var(--vb-success);
+  --color-green-400: var(--vb-success);
+  --color-green-500: var(--vb-success);
+  --color-green-600: #187345;
+  --color-emerald-600: #187345;
+  --color-amber-300: var(--vb-accent);
+  --color-amber-400: var(--vb-accent);
+  --color-amber-500: var(--vb-accent);
+  --color-amber-600: #8a4c00;
+  --color-yellow-400: var(--vb-accent);
+  --color-yellow-500: var(--vb-accent);
+  --color-orange-300: var(--vb-accent);
+  --color-orange-400: var(--vb-accent);
+  --color-red-300: var(--vb-error);
+  --color-red-400: var(--vb-error);
+  --color-red-500: var(--vb-error);
+  --color-red-600: #ad352f;
+  --color-rose-400: var(--vb-error);
+  --color-purple-400: var(--vb-purple);
+  --color-purple-500: var(--vb-purple);
+  --color-violet-400: var(--vb-purple);
+  --color-indigo-400: var(--vb-purple);
+
+  body {
+    background: var(--vb-bg-primary);
+    color: var(--vb-text-1);
+  }
+
+  ::-webkit-scrollbar-thumb { background: var(--vb-border-2); }
+  ::-webkit-scrollbar-thumb:hover { background: var(--vb-accent); }
+
+  .bg-zinc-600, .hover\:bg-zinc-600:hover,
+  .hover\:bg-zinc-800:hover { background-color: var(--vb-bg-subtle); }
+  .hover\:bg-zinc-900:hover { background-color: var(--vb-bg-elevated); }
+  .text-zinc-700 { color: var(--vb-text-3); }
+  .border-zinc-900, .border-zinc-800,
+  .divide-zinc-800 > :not(:last-child) { border-color: var(--vb-border-1); }
+  .border-zinc-700, .border-zinc-600, .border-zinc-500, .border-zinc-400,
+  .hover\:border-zinc-700:hover, .hover\:border-zinc-600:hover {
+    border-color: var(--vb-border-2);
+  }
+  .focus\:ring-zinc-600:focus { --tw-ring-color: var(--vb-accent); }
+  .ring-zinc-600 { --tw-ring-color: var(--vb-border-2); }
+
+  .bg-blue-500, .bg-blue-600, .bg-indigo-600 {
+    color: var(--vb-action-ink);
+  }
+  .hover\:bg-blue-500:hover, .hover\:bg-indigo-500:hover {
+    background-color: var(--vb-action-hover);
+    color: var(--vb-action-ink);
+  }
+  .bg-emerald-950 { background-color: color-mix(in srgb, var(--vb-success) 12%, transparent); }
+  .border-emerald-900 { border-color: color-mix(in srgb, var(--vb-success) 50%, transparent); }
+  .bg-red-950\/40 { background-color: color-mix(in srgb, var(--vb-error) 12%, transparent); }
+  .border-red-900\/60 { border-color: color-mix(in srgb, var(--vb-error) 50%, transparent); }
+  .hover\:bg-red-500:hover { background-color: #942a25; }
+  .hover\:bg-emerald-500:hover { background-color: #135c37; }
+  .hover\:text-red-300:hover, .hover\:text-red-400:hover {
+    color: color-mix(in srgb, var(--vb-error) 75%, var(--vb-text-1));
+  }
+  .hover\:text-amber-300:hover { color: var(--vb-action-hover); }
+}

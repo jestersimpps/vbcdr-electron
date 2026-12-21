@@ -40,7 +40,7 @@ app.setAboutPanelOptions({
   applicationVersion: app.getVersion(),
   version: '',
   copyright: '© 2026 Jo Vinkenroye',
-  credits: 'A desktop vibe coding environment for Claude Code developers.\nTerminal, editor, and git — all in one window.',
+  credits: 'Every agent. One window.\nAn open-source desktop IDE for terminal agents.',
   iconPath: path.join(__dirname, '../../resources/icon.png')
 })
 
@@ -106,7 +106,7 @@ function createWindow(): void {
     minWidth: 800,
     minHeight: 600,
     titleBarStyle: 'hiddenInset',
-    backgroundColor: '#09090b',
+    backgroundColor: '#0c0d0f',
     icon: path.join(__dirname, '../../resources/icon.png'),
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
