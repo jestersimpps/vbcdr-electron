@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -120,6 +120,22 @@ describe('readCodexUsage', () => {
       model: 'gpt-5-codex',
       contextCap: 258400
     })
+  })
+
+  it('skips unchanged rollouts but observes a newly written token count', () => {
+    const name = 'rollout-cache.jsonl'
+    writeRollout(name, [sessionMetaLine('/p'), tokenCountLine({ total: 25 })])
+    const reads = vi.spyOn(fs, 'readSync')
+    try {
+      expect(readCodexUsage('/p')?.contextTokens).toBe(25)
+      reads.mockClear()
+      expect(readCodexUsage('/p')?.contextTokens).toBe(25)
+      expect(reads).not.toHaveBeenCalled()
+      writeRollout(name, [sessionMetaLine('/p'), tokenCountLine({ total: 101 })])
+      expect(readCodexUsage('/p')?.contextTokens).toBe(101)
+    } finally {
+      reads.mockRestore()
+    }
   })
 
   it('ignores sessions from a different cwd', () => {

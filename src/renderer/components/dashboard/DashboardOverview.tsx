@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Clock, GitCommit, Folder, Zap, Gauge, Bot, CalendarDays } from 'lucide-react'
-import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useProjectStore } from '@/stores/project-store'
 import { useTerminalStore } from '@/stores/terminal-store'
 import { useLayoutStore } from '@/stores/layout-store'
@@ -16,11 +15,12 @@ import {
   rangeStartMs,
   type ProjectCommits
 } from '@/lib/sessions'
-import type { StatsCommit } from '@/models/types'
+import { OVERVIEW_DAYS } from '@/hooks/useDashboardHistory'
 import { dayKeyOf } from '@/lib/activity-log'
 import { formatTokens } from '@/lib/token-display'
 
-const OVERVIEW_DAYS = 7
+const TokenChart = lazy(() => import('./TokenChart'))
+
 const SESSION_GAP_MINUTES = 30
 const SESSION_LEAD_IN_MINUTES = 15
 
@@ -50,7 +50,7 @@ function Tile({ icon, label, value, sub }: TileProps): React.ReactElement {
   )
 }
 
-export function DashboardOverview(): React.ReactElement {
+export function DashboardOverview({ commits }: { commits: ProjectCommits[] }): React.ReactElement {
   const projects = useProjectStore((s) => s.projects)
   const tabs = useTerminalStore((s) => s.tabs)
   const tabStatuses = useTerminalStore((s) => s.tabStatuses)
@@ -60,41 +60,14 @@ export function DashboardOverview(): React.ReactElement {
   const themeId = useThemeStore((s) => s.getFullThemeId())
   const palette = useMemo(() => getChartPalette(themeId), [themeId])
 
-  const [commits, setCommits] = useState<ProjectCommits[]>([])
   const [daily, setDaily] = useState<DailyUsageRow[]>([])
 
   useEffect(() => {
     let cancelled = false
-    const load = async (): Promise<void> => {
-      const sinceIso = new Date(Date.now() - OVERVIEW_DAYS * 86_400_000).toISOString()
-
-      const [commitRows, usageRows] = await Promise.all([
-        Promise.all(
-          projects.map(async (p): Promise<ProjectCommits | null> => {
-            try {
-              if (!(await window.api.git.isRepo(p.path))) return null
-              const [rows, userEmail] = await Promise.all([
-                window.api.git.commitsSince(p.path, sinceIso) as Promise<StatsCommit[]>,
-                window.api.git.userEmail(p.path) as Promise<string>
-              ])
-              return {
-                projectId: p.id,
-                projectName: p.name,
-                commits: userEmail ? rows.filter((c) => c.authorEmail === userEmail) : rows
-              }
-            } catch {
-              return null
-            }
-          })
-        ),
-        window.api.tokenUsage.daily(sinceIso).catch(() => []) as Promise<DailyUsageRow[]>
-      ])
-
-      if (cancelled) return
-      setCommits(commitRows.filter((r): r is ProjectCommits => r !== null))
-      setDaily(usageRows)
-    }
-    void load()
+    const sinceIso = new Date(Date.now() - OVERVIEW_DAYS * 86_400_000).toISOString()
+    window.api.tokenUsage.daily(sinceIso).catch(() => []).then((rows) => {
+      if (!cancelled) setDaily(rows)
+    })
     return () => {
       cancelled = true
     }
@@ -280,35 +253,9 @@ export function DashboardOverview(): React.ReactElement {
             <div className="mb-1 text-meta font-semibold uppercase tracking-wider text-zinc-500">
               Tokens per project
             </div>
-            <ResponsiveContainer width="100%" height={160}>
-              <BarChart data={tokenChart.rows} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-                <XAxis dataKey="label" stroke={palette.axis} tick={{ fontSize: 10 }} />
-                <YAxis
-                  stroke={palette.axis}
-                  tick={{ fontSize: 10 }}
-                  width={44}
-                  tickFormatter={(v) => formatTokens(v as number)}
-                />
-                <Tooltip
-                  wrapperStyle={{ zIndex: 1000, pointerEvents: 'none' }}
-                  cursor={{ fill: palette.cursorFill }}
-                  contentStyle={{
-                    background: palette.tooltipBg,
-                    border: `1px solid ${palette.tooltipBorder}`,
-                    fontSize: 11
-                  }}
-                  formatter={(v) => formatTokens(v as number)}
-                />
-                {tokenChart.series.map((p) => (
-                  <Bar
-                    key={p.projectId}
-                    dataKey={p.projectName}
-                    stackId="tokens"
-                    fill={colorForProject[p.projectId]}
-                  />
-                ))}
-              </BarChart>
-            </ResponsiveContainer>
+            <Suspense fallback={<div style={{ height: 160 }} />}>
+              <TokenChart tokenChart={tokenChart} palette={palette} colorForProject={colorForProject} />
+            </Suspense>
 
             <div className="flex flex-wrap gap-x-3 gap-y-1 pt-1 text-meta text-zinc-400">
               {tokenChart.series.map((p) => (

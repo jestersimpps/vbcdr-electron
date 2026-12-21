@@ -1,4 +1,6 @@
 import { useEffect } from 'react'
+import { useShallow } from 'zustand/react/shallow'
+import { useEditorStore } from '@/stores/editor-store'
 import { AppLayoutGrid } from '@/components/layout/AppLayoutGrid'
 import { MonacoAnchor } from '@/components/editor/MonacoAnchor'
 import { UpdateBanner } from '@/components/layout/UpdateBanner'
@@ -60,6 +62,27 @@ function applyCustomVars(ui: CustomThemeUI): void {
   styleEl.textContent = style
 }
 
+// Watch open text files even before the editor pane is visible.
+function OpenFilesSync(): null {
+  const watchedPaths = useEditorStore(useShallow((s) =>
+    Object.values(s.statePerProject).flatMap(({ openFiles }) =>
+      openFiles.filter((file) => !file.isBinary).map((file) => file.path)
+    )
+  ))
+
+  useEffect(() => {
+    void window.api.fs.setOpenFiles(watchedPaths)
+  }, [watchedPaths])
+
+  useEffect(() => {
+    return window.api.fs.onFileChanged((path, content) => {
+      useEditorStore.getState().updateFileContent(path, content)
+    })
+  }, [])
+
+  return null
+}
+
 export function App(): React.ReactElement {
   useSdlcStageWatcher()
   useSdlcDoneScheduler()
@@ -82,25 +105,12 @@ export function App(): React.ReactElement {
 
     const fullThemeId = `${themeName}-${variant}`
     document.documentElement.classList.add(fullThemeId)
-
-    if (themeName === 'custom') {
-      const { customDark: cd, customLight: cl } = useThemeStore.getState()
-      applyCustomVars(variant === 'dark' ? cd.ui : cl.ui)
-    }
-
-    applyThemeToAll(useThemeStore.getState().getTerminalThemeId())
   }, [themeName, variant])
 
   useEffect(() => {
-    if (themeName !== 'custom') return
-    const colors = variant === 'dark' ? customDark : customLight
-    applyCustomVars(colors.ui)
+    if (themeName === 'custom') applyCustomVars((variant === 'dark' ? customDark : customLight).ui)
     applyThemeToAll(useThemeStore.getState().getTerminalThemeId())
-  }, [customDark, customLight])
-
-  useEffect(() => {
-    applyThemeToAll(useThemeStore.getState().getTerminalThemeId())
-  }, [terminalThemeId, customDark, customLight])
+  }, [themeName, variant, terminalThemeId, customDark, customLight])
 
   useEffect(() => {
     let cancelled = false
@@ -144,6 +154,13 @@ export function App(): React.ReactElement {
     if (!cachedTree || cachedPath !== cwd) {
       fileTreeStore.loadTree(projectId, cwd, showIgnored)
     }
+    if (useLayoutStore.getState().gitCollapsedPerProject[projectId]) {
+      void window.api.git.isRepo(cwd).then((isRepo) => {
+        if (isRepo && useProjectStore.getState().activeProjectId === projectId) {
+          return useGitStore.getState().loadDashboardStatus(projectId, cwd)
+        }
+      })
+    }
     window.api.fs.watch(cwd, showIgnored)
     window.api.git.watchRefs(projectId, cwd)
 
@@ -157,7 +174,6 @@ export function App(): React.ReactElement {
       const git = useGitStore.getState()
       void git.loadGitData(projectId, cwd)
       void git.loadStatus(projectId, cwd)
-      void git.loadRangeFileCounts(projectId, cwd)
     })
 
     return () => {
@@ -176,6 +192,7 @@ export function App(): React.ReactElement {
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
+      <OpenFilesSync />
       <ShortcutHintsController />
       <MonacoAnchor />
       <UpdateBanner />

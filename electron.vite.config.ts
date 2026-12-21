@@ -86,6 +86,7 @@ export default defineConfig({
     }
   },
   renderer: {
+    build: { minify: 'esbuild' },
     assetsInclude: ['**/*.vrm'],
     resolve: {
       alias: {

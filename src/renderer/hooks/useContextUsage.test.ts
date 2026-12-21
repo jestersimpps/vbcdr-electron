@@ -61,6 +61,24 @@ describe('useContextUsage', () => {
     expect(window.api.tokenUsage.record).not.toHaveBeenCalled()
   })
 
+  it('does not overlap slow requests or record unchanged samples twice', async () => {
+    vi.useFakeTimers()
+    const sample = { contextTokens: 25, model: null, contextCap: 200_000 }
+    let finish!: (value: typeof sample) => void
+    vi.mocked(window.api.tokenUsage.context)
+      .mockResolvedValue(sample)
+      .mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    renderHook(() => useContextUsage('t1', 'p1', '/cwd'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
+    expect(window.api.tokenUsage.context).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      finish(sample)
+      await vi.advanceTimersByTimeAsync(2000)
+    })
+    expect(window.api.tokenUsage.context).toHaveBeenCalledTimes(2)
+    expect(window.api.tokenUsage.record).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps polling on an interval and stops after unmount', async () => {
     vi.useFakeTimers()
     vi.mocked(window.api.tokenUsage.context).mockResolvedValue({

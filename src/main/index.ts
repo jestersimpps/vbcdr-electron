@@ -408,9 +408,6 @@ function buildMenu(): Electron.MenuItemConstructorOptions[] {
 
 app.whenReady().then(() => {
   killOrphanedPtys()
-  compactActivity()
-  compactTokenUsage()
-  startScrollbackSweeps()
 
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
     if (permission === 'media') {
@@ -425,6 +422,10 @@ app.whenReady().then(() => {
   }
 
   createWindow()
+  // Let Chromium start loading the renderer while local maintenance runs.
+  compactActivity()
+  compactTokenUsage()
+  startScrollbackSweeps()
   Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenu()))
 
   initAutoUpdater()

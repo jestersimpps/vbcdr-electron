@@ -1,4 +1,4 @@
-import { useEffect, useCallback, memo } from 'react'
+import { useEffect, useCallback, lazy, memo, Suspense, useState } from 'react'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import {
   DndContext,
@@ -11,12 +11,9 @@ import {
 import { SortableContext, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { GitTree } from '@/components/git/GitTree'
-import { CompanionDock } from '@/components/companion/CompanionDock'
-import { DiffPanel } from '@/components/git/DiffPanel'
 import { TerminalPanel } from '@/components/terminal/TerminalPanel'
 import { DevTerminalsPanel } from '@/components/terminal/DevTerminalsPanel'
 import { FileTree } from '@/components/sidebar/FileTree'
-import { CodeEditor } from '@/components/editor/CodeEditor'
 import { useEditorStore } from '@/stores/editor-store'
 import { useProjectStore } from '@/stores/project-store'
 import { useTerminalStore } from '@/stores/terminal-store'
@@ -25,29 +22,48 @@ import { useShortcutHintStore } from '@/stores/shortcut-hint-store'
 import { StatusBar } from '@/components/layout/StatusBar'
 import { PanelErrorBoundary } from '@/components/layout/PanelErrorBoundary'
 import { useLlmCapabilities } from '@/hooks/useLlmCapabilities'
-import { ClaudeFileList } from '@/components/claude/ClaudeFileList'
-import { ClaudeEditor } from '@/components/claude/ClaudeEditor'
-import { ClaudePage } from '@/components/claude/ClaudePage'
-import { SkillsPanel } from '@/components/skills/SkillsPanel'
-import { SkillsPage } from '@/components/skills/SkillsPage'
-import { McpPage } from '@/components/mcp/McpPage'
 import { Dashboard } from '@/components/dashboard/Dashboard'
-import { Statistics } from '@/components/statistics/Statistics'
-import { Usage } from '@/components/usage/Usage'
-import { Settings } from '@/components/settings/Settings'
-import { TerminalsPage } from '@/components/terminal/TerminalsPage'
-import { DevServersPage } from '@/components/dev-servers/DevServersPage'
-import { VoicePage } from '@/components/voice/VoicePage'
-import { SdlcPage } from '@/components/sdlc/SdlcPage'
-import { SdlcPromptsPage } from '@/components/sdlc/SdlcPromptsPage'
 import { isFeatureEnabled } from '@/config/feature-flags'
 import { useTutorialStore } from '@/stores/tutorial-store'
 import { Code, Bot, TerminalSquare, Wand2, Plus, X, FolderOpen, LayoutDashboard, PieChart, Gauge, GitCompareArrows, Server, Plug, Settings as SettingsIcon, GitBranch, PanelRightOpen, PanelLeftOpen, Mic, HelpCircle, Workflow } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { Project } from '@/models/types'
 
+const SkillsPanel = lazy(() => import('@/components/skills/SkillsPanel').then((m) => ({ default: m.SkillsPanel })))
+const DiffPanel = lazy(() => import('@/components/git/DiffPanel').then((m) => ({ default: m.DiffPanel })))
+const ClaudeFileList = lazy(() => import('@/components/claude/ClaudeFileList').then((m) => ({ default: m.ClaudeFileList })))
+const ClaudeEditor = lazy(() => import('@/components/claude/ClaudeEditor').then((m) => ({ default: m.ClaudeEditor })))
+const CodeEditor = lazy(() => import('@/components/editor/CodeEditor').then((m) => ({ default: m.CodeEditor })))
+const CompanionDock = lazy(() => import('@/components/companion/CompanionDock').then((m) => ({ default: m.CompanionDock })))
+const Statistics = lazy(() => import('@/components/statistics/Statistics').then((m) => ({ default: m.Statistics })))
+const Usage = lazy(() => import('@/components/usage/Usage').then((m) => ({ default: m.Usage })))
+const Settings = lazy(() => import('@/components/settings/Settings').then((m) => ({ default: m.Settings })))
+const ClaudePage = lazy(() => import('@/components/claude/ClaudePage').then((m) => ({ default: m.ClaudePage })))
+const SkillsPage = lazy(() => import('@/components/skills/SkillsPage').then((m) => ({ default: m.SkillsPage })))
+const McpPage = lazy(() => import('@/components/mcp/McpPage').then((m) => ({ default: m.McpPage })))
+const TerminalsPage = lazy(() => import('@/components/terminal/TerminalsPage').then((m) => ({ default: m.TerminalsPage })))
+const DevServersPage = lazy(() => import('@/components/dev-servers/DevServersPage').then((m) => ({ default: m.DevServersPage })))
+const VoicePage = lazy(() => import('@/components/voice/VoicePage').then((m) => ({ default: m.VoicePage })))
+const SdlcPage = lazy(() => import('@/components/sdlc/SdlcPage').then((m) => ({ default: m.SdlcPage })))
+const SdlcPromptsPage = lazy(() => import('@/components/sdlc/SdlcPromptsPage').then((m) => ({ default: m.SdlcPromptsPage })))
+
 const TITLEBAR_DRAG_STYLE: React.CSSProperties = { WebkitAppRegion: 'drag' } as React.CSSProperties
 const TITLEBAR_NO_DRAG_STYLE: React.CSSProperties = { WebkitAppRegion: 'no-drag' } as React.CSSProperties
+
+// Avoid mounting editors, reading diffs and fetching skills on every project
+// switch. Once opened, keep each pane mounted to preserve edits and selection.
+function WorkspacePane({ active, children }: { active: boolean; children: React.ReactNode }): React.ReactElement | null {
+  const [visited, setVisited] = useState(active)
+  useEffect(() => {
+    if (active) setVisited(true)
+  }, [active])
+  if (!active && !visited) return null
+  return (
+    <div className={cn('absolute inset-0 bg-zinc-950', active ? 'z-10' : 'z-0 invisible')}>
+      <Suspense fallback={null}>{children}</Suspense>
+    </div>
+  )
+}
 
 const ProjectTabStatus = memo(function ProjectTabStatus({ projectId }: { projectId: string }): React.ReactElement | null {
   const status = useTerminalStore((s) => {
@@ -344,7 +360,7 @@ export function AppLayoutGrid(): React.ReactElement {
             )}
           </PanelErrorBoundary>
         </div>
-        <div className={cn('absolute inset-0 bg-zinc-950', centerTab === 'editor' ? 'z-10' : 'z-0 invisible')}>
+        <WorkspacePane active={centerTab === 'editor'}>
           {activeProjectId && (
             <PanelErrorBoundary label="Editor">
               <PanelGroup direction="horizontal">
@@ -360,15 +376,15 @@ export function AppLayoutGrid(): React.ReactElement {
               </PanelGroup>
             </PanelErrorBoundary>
           )}
-        </div>
-        <div className={cn('absolute inset-0 bg-zinc-950', centerTab === 'diff' ? 'z-10' : 'z-0 invisible')}>
+        </WorkspacePane>
+        <WorkspacePane active={centerTab === 'diff'}>
           {activeProjectId && activeProjectPath && (
             <PanelErrorBoundary label="Diff">
               <DiffPanel projectId={activeProjectId} cwd={activeProjectPath} />
             </PanelErrorBoundary>
           )}
-        </div>
-        <div className={cn('absolute inset-0 bg-zinc-950', centerTab === 'claude' ? 'z-10' : 'z-0 invisible')}>
+        </WorkspacePane>
+        <WorkspacePane active={centerTab === 'claude'}>
           {activeProjectId && (
             <PanelErrorBoundary label="Claude">
               <PanelGroup direction="horizontal">
@@ -384,14 +400,14 @@ export function AppLayoutGrid(): React.ReactElement {
               </PanelGroup>
             </PanelErrorBoundary>
           )}
-        </div>
-        <div className={cn('absolute inset-0 bg-zinc-950', centerTab === 'skills' ? 'z-10' : 'z-0 invisible')}>
+        </WorkspacePane>
+        <WorkspacePane active={centerTab === 'skills'}>
           {activeProjectId && (
             <PanelErrorBoundary label="Skills">
               <SkillsPanel projectId={activeProjectId} scope="project" />
             </PanelErrorBoundary>
           )}
-        </div>
+        </WorkspacePane>
       </div>
     </div>
   )
@@ -608,7 +624,7 @@ export function AppLayoutGrid(): React.ReactElement {
           style={{ visibility: anyPageActive ? 'hidden' : 'visible' }}
         >
           {gitCollapsed ? (
-            <div className="flex h-full">
+            <div key={projectId} className="flex h-full">
               <div className="min-w-0 flex-1 overflow-hidden">
                 {renderWorkspacePanel()}
               </div>
@@ -648,7 +664,9 @@ export function AppLayoutGrid(): React.ReactElement {
                     </Panel>
                     <PanelResizeHandle className="h-px bg-zinc-800 transition-colors hover:bg-zinc-600" />
                     <Panel defaultSize={30} minSize={12}>
-                      <CompanionDock />
+                      <Suspense fallback={null}>
+                        <CompanionDock visible={!anyPageActive} />
+                      </Suspense>
                     </Panel>
                   </PanelGroup>
                 ) : (
@@ -665,61 +683,63 @@ export function AppLayoutGrid(): React.ReactElement {
             <Dashboard />
           </div>
         )}
-        {statisticsActive && (
-          <div className="absolute inset-0 z-10 overflow-auto bg-zinc-950">
-            <Statistics />
-          </div>
-        )}
-        {usageActive && (
-          <div className="absolute inset-0 z-10 overflow-auto bg-zinc-950">
-            <Usage />
-          </div>
-        )}
-        {settingsActive && (
-          <div className="absolute inset-0 z-10 overflow-auto bg-zinc-950">
-            <Settings />
-          </div>
-        )}
-        {claudePageActive && llmCapabilities.configFiles && (
-          <div className="absolute inset-0 z-10 overflow-hidden bg-zinc-950">
-            <ClaudePage />
-          </div>
-        )}
-        {skillsPageActive && llmCapabilities.skills && (
-          <div className="absolute inset-0 z-10 overflow-hidden bg-zinc-950">
-            <SkillsPage />
-          </div>
-        )}
-        {mcpPageActive && llmCapabilities.mcp && (
-          <div className="absolute inset-0 z-10 overflow-hidden bg-zinc-950">
-            <McpPage />
-          </div>
-        )}
-        {terminalsPageActive && (
-          <div className="absolute inset-0 z-10 overflow-hidden bg-zinc-950">
-            <TerminalsPage />
-          </div>
-        )}
-        {devServersPageActive && (
-          <div className="absolute inset-0 z-10 overflow-hidden bg-zinc-950">
-            <DevServersPage />
-          </div>
-        )}
-        {sdlcPageActive && (
-          <div className="absolute inset-0 z-10 overflow-hidden bg-zinc-950">
-            <SdlcPage />
-          </div>
-        )}
-        {sdlcPromptsPageActive && (
-          <div className="absolute inset-0 z-10 overflow-auto bg-zinc-950">
-            <SdlcPromptsPage />
-          </div>
-        )}
-        {voicePageActive && voiceEnabled && (
-          <div className="absolute inset-0 z-10 overflow-hidden bg-zinc-950">
-            <VoicePage />
-          </div>
-        )}
+        <Suspense fallback={<div className="absolute inset-0 grid place-items-center text-xs text-zinc-500" role="status">Loading…</div>}>
+          {statisticsActive && (
+            <div className="absolute inset-0 z-10 overflow-auto bg-zinc-950">
+              <Statistics />
+            </div>
+          )}
+          {usageActive && (
+            <div className="absolute inset-0 z-10 overflow-auto bg-zinc-950">
+              <Usage />
+            </div>
+          )}
+          {settingsActive && (
+            <div className="absolute inset-0 z-10 overflow-auto bg-zinc-950">
+              <Settings />
+            </div>
+          )}
+          {claudePageActive && llmCapabilities.configFiles && (
+            <div className="absolute inset-0 z-10 overflow-hidden bg-zinc-950">
+              <ClaudePage />
+            </div>
+          )}
+          {skillsPageActive && llmCapabilities.skills && (
+            <div className="absolute inset-0 z-10 overflow-hidden bg-zinc-950">
+              <SkillsPage />
+            </div>
+          )}
+          {mcpPageActive && llmCapabilities.mcp && (
+            <div className="absolute inset-0 z-10 overflow-hidden bg-zinc-950">
+              <McpPage />
+            </div>
+          )}
+          {terminalsPageActive && (
+            <div className="absolute inset-0 z-10 overflow-hidden bg-zinc-950">
+              <TerminalsPage />
+            </div>
+          )}
+          {devServersPageActive && (
+            <div className="absolute inset-0 z-10 overflow-hidden bg-zinc-950">
+              <DevServersPage />
+            </div>
+          )}
+          {sdlcPageActive && (
+            <div className="absolute inset-0 z-10 overflow-hidden bg-zinc-950">
+              <SdlcPage />
+            </div>
+          )}
+          {sdlcPromptsPageActive && (
+            <div className="absolute inset-0 z-10 overflow-auto bg-zinc-950">
+              <SdlcPromptsPage />
+            </div>
+          )}
+          {voicePageActive && voiceEnabled && (
+            <div className="absolute inset-0 z-10 overflow-hidden bg-zinc-950">
+              <VoicePage />
+            </div>
+          )}
+        </Suspense>
         </div>
       </div>
       <StatusBar />

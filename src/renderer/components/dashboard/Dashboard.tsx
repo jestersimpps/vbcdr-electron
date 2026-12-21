@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Plus, Download, Check } from 'lucide-react'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { useProjectStore } from '@/stores/project-store'
-import { useGitStore } from '@/stores/git-store'
+import { useDashboardHistory } from '@/hooks/useDashboardHistory'
 import { ProjectCard } from '@/components/dashboard/ProjectCard'
 import { ProjectModal } from '@/components/dashboard/ProjectModal'
 import { WorkInProgress } from '@/components/dashboard/WorkInProgress'
@@ -29,7 +29,7 @@ export function Dashboard(): React.ReactElement {
   const projects = useProjectStore((s) => s.projects)
   const addProject = useProjectStore((s) => s.addProject)
   const setActiveProject = useProjectStore((s) => s.setActiveProject)
-  const loadGitData = useGitStore((s) => s.loadGitData)
+  const history = useDashboardHistory(projects)
   const [modalProject, setModalProject] = useState<Project | null>(null)
   const [exportLog, setExportLog] = useState<{ run: () => Promise<void>; hasData: boolean } | null>(null)
   const [exported, setExported] = useState(false)
@@ -48,15 +48,10 @@ export function Dashboard(): React.ReactElement {
     window.setTimeout(() => setExported(false), 2000)
   }
 
-  const sorted = [...projects].sort((a, b) =>
-    a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
-  )
-
-  useEffect(() => {
-    for (const project of projects) {
-      loadGitData(project.id, project.path)
-    }
-  }, [projects, loadGitData])
+  const sorted = useMemo(() => {
+    const collator = new Intl.Collator(undefined, { sensitivity: 'base' })
+    return [...projects].sort((a, b) => collator.compare(a.name, b.name))
+  }, [projects])
 
   if (projects.length === 0) {
     return (
@@ -82,7 +77,7 @@ export function Dashboard(): React.ReactElement {
               <div className="flex h-full flex-col overflow-hidden">
                 <PaneHeading>In progress</PaneHeading>
                 <div className="flex-1 overflow-y-auto">
-                  <WorkInProgress onOpenProject={setActiveProject} />
+                  <WorkInProgress latestTitle={history.latestTitle} onOpenProject={setActiveProject} />
                 </div>
               </div>
             </Panel>
@@ -109,7 +104,12 @@ export function Dashboard(): React.ReactElement {
                   Activity
                 </PaneHeading>
                 <div className="flex-1 overflow-y-auto">
-                  <ActivityLog onExportReady={handleExportReady} />
+                  <ActivityLog
+                    commitsByProject={history.commits}
+                    sessions={history.sessions}
+                    loading={history.loading}
+                    onExportReady={handleExportReady}
+                  />
                 </div>
               </div>
             </Panel>
@@ -124,7 +124,7 @@ export function Dashboard(): React.ReactElement {
               <div className="flex h-full flex-col overflow-hidden">
                 <PaneHeading>Overview</PaneHeading>
                 <div className="flex-1 overflow-y-auto">
-                  <DashboardOverview />
+                  <DashboardOverview commits={history.recentCommits} />
                 </div>
               </div>
             </Panel>

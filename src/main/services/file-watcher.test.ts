@@ -60,8 +60,9 @@ beforeEach(() => {
 
 afterEach(async () => {
   // Always clear any active watcher between tests so module state is clean.
-  const { stopWatching } = await import('./file-watcher')
+  const { stopWatching, setOpenFiles } = await import('./file-watcher')
   stopWatching()
+  setOpenFiles([])
   fs.rmSync(root, { recursive: true, force: true })
 })
 
@@ -212,7 +213,7 @@ describe('readFileContents', () => {
   it('reads utf-8 text files as plain content', async () => {
     const filePath = writeFile('a.ts', 'const x = 1')
     const { readFileContents } = await import('./file-watcher')
-    expect(readFileContents(filePath)).toEqual({ content: 'const x = 1', isBinary: false })
+    expect(await readFileContents(filePath)).toEqual({ content: 'const x = 1', isBinary: false })
   })
 
   it('returns base64 + isBinary=true for image files', async () => {
@@ -220,7 +221,7 @@ describe('readFileContents', () => {
     const buf = Buffer.from([0x89, 0x50, 0x4e, 0x47])
     fs.writeFileSync(filePath, buf)
     const { readFileContents } = await import('./file-watcher')
-    const result = readFileContents(filePath)
+    const result = await readFileContents(filePath)
     expect(result.isBinary).toBe(true)
     expect(result.content).toBe(buf.toString('base64'))
   })
@@ -228,14 +229,14 @@ describe('readFileContents', () => {
   it('returns SVG as utf-8 with isBinary=true', async () => {
     const filePath = writeFile('icon.svg', '<svg/>')
     const { readFileContents } = await import('./file-watcher')
-    expect(readFileContents(filePath)).toEqual({ content: '<svg/>', isBinary: true })
+    expect(await readFileContents(filePath)).toEqual({ content: '<svg/>', isBinary: true })
   })
 
   it('returns base64 + isBinary=true for office and audio files', async () => {
     const audio = path.join(root, 'song.mp3')
     fs.writeFileSync(audio, Buffer.from([1, 2, 3]))
     const { readFileContents } = await import('./file-watcher')
-    const result = readFileContents(audio)
+    const result = await readFileContents(audio)
     expect(result.isBinary).toBe(true)
     expect(result.content).toBe(Buffer.from([1, 2, 3]).toString('base64'))
   })
@@ -244,13 +245,13 @@ describe('readFileContents', () => {
     const filePath = path.join(root, 'video.mp4')
     fs.writeFileSync(filePath, Buffer.from([0]))
     const { readFileContents } = await import('./file-watcher')
-    expect(readFileContents(filePath)).toEqual({ content: '', isBinary: true })
+    expect(await readFileContents(filePath)).toEqual({ content: '', isBinary: true })
   })
 })
 
 describe('stopWatching', () => {
   it('is safe to call when no watcher is active', async () => {
-    const { stopWatching } = await import('./file-watcher')
+    const { stopWatching, setOpenFiles } = await import('./file-watcher')
     expect(() => stopWatching()).not.toThrow()
   })
 
@@ -322,28 +323,42 @@ describe('startWatching', () => {
     })
   })
 
+  it('does not read or forward unopened files during a build', async () => {
+    const { startWatching, setOpenFiles } = await import('./file-watcher')
+    const send = vi.fn()
+    startWatching(root, { isDestroyed: () => false, webContents: { send } } as never)
+    setOpenFiles([writeFile('open.ts')])
+    writeFile('bundle.js', 'bundle')
+    watchers[0].emit('change', 'bundle.js')
+    expect(vi.getTimerCount()).toBe(0)
+    expect(send).not.toHaveBeenCalled()
+  })
+
   it('reads the changed text file and sends fs:file-changed after the file debounce', async () => {
     const filePath = writeFile('a.ts', 'initial')
-    const { startWatching } = await import('./file-watcher')
+    const { startWatching, setOpenFiles } = await import('./file-watcher')
     const send = vi.fn()
     const win = { isDestroyed: () => false, webContents: { send } }
     startWatching(root, win as never)
+    setOpenFiles([filePath])
 
     fs.writeFileSync(filePath, 'updated')
     watchers[0].emit('change', 'a.ts')
 
     vi.advanceTimersByTime(150)
+    await vi.waitFor(() => expect(send).toHaveBeenCalled())
     const fileCalls = send.mock.calls.filter((c) => c[0] === 'fs:file-changed')
     expect(fileCalls).toHaveLength(1)
     expect(fileCalls[0]).toEqual(['fs:file-changed', filePath, 'updated'])
   })
 
   it('skips file content reads for binary extensions on change events', async () => {
-    writeFile('pic.png', '')
-    const { startWatching } = await import('./file-watcher')
+    const filePath = writeFile('pic.png', '')
+    const { startWatching, setOpenFiles } = await import('./file-watcher')
     const send = vi.fn()
     const win = { isDestroyed: () => false, webContents: { send } }
     startWatching(root, win as never)
+    setOpenFiles([filePath])
 
     watchers[0].emit('change', 'pic.png')
     vi.advanceTimersByTime(200)
@@ -353,14 +368,15 @@ describe('startWatching', () => {
 
   it('does not throw when the changed file disappears before the read fires', async () => {
     const filePath = writeFile('temp.ts', '')
-    const { startWatching } = await import('./file-watcher')
+    const { startWatching, setOpenFiles } = await import('./file-watcher')
     const send = vi.fn()
     const win = { isDestroyed: () => false, webContents: { send } }
     startWatching(root, win as never)
+    setOpenFiles([filePath])
 
     watchers[0].emit('change', 'temp.ts')
     fs.rmSync(filePath)
-    expect(() => vi.advanceTimersByTime(200)).not.toThrow()
+    await vi.advanceTimersByTimeAsync(200)
     expect(send.mock.calls.some((c) => c[0] === 'fs:file-changed')).toBe(false)
   })
 

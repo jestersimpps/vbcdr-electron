@@ -31,6 +31,23 @@ afterEach(() => {
 })
 
 describe('getAgentSessions', () => {
+  it('reuses unchanged summaries across windows and reparses updated transcripts', async () => {
+    const row = { type: 'user', timestamp: '2026-05-01T10:00:00Z', message: { role: 'user', content: 'first' } }
+    writeClaudeSession('/p', 'one', [row])
+    const { getAgentSessions } = await loadService()
+    const reads = vi.spyOn(fs, 'createReadStream')
+    const [week, month] = await Promise.all([
+      getAgentSessions(['/p'], '2026-05-03T00:00:00Z'),
+      getAgentSessions(['/p'], '2026-04-15T00:00:00Z')
+    ])
+    expect(week).toEqual([])
+    expect(month[0].title).toBe('first')
+    expect(reads).toHaveBeenCalledTimes(1)
+    writeClaudeSession('/p', 'one', [row, { type: 'ai-title', aiTitle: 'changed' }])
+    expect((await getAgentSessions(['/p'], null))[0].title).toBe('changed')
+    expect(reads).toHaveBeenCalledTimes(2)
+  })
+
   it('prefers the ai-title over the first user message', async () => {
     writeClaudeSession('/p/alpha', 's1', [
       { type: 'user', timestamp: '2026-05-15T10:00:00Z', message: { role: 'user', content: 'do a thing' } },

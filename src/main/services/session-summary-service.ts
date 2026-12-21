@@ -5,6 +5,7 @@ import readline from 'readline'
 import { execFile as execFileCb } from 'child_process'
 import { promisify } from 'util'
 
+import { createLimiter } from './fs-scan-utils'
 import { claudeProjectsDir, claudeProjectSlug } from '@main/services/claude-paths'
 
 const execFile = promisify(execFileCb)
@@ -35,8 +36,7 @@ function tidy(text: string): string {
 
 async function readClaudeSession(
   filePath: string,
-  projectPath: string,
-  sinceMs: number | null
+  projectPath: string
 ): Promise<AgentSession | null> {
   const id = path.basename(filePath).replace(/\.jsonl$/, '')
   let aiTitle = ''
@@ -83,12 +83,36 @@ async function readClaudeSession(
 
   if (userTurns === 0) return null
   if (start === null || end === null) return null
-  if (sinceMs !== null && end < sinceMs) return null
 
   const title = tidy(aiTitle || firstUserMessage)
   if (!title) return null
 
   return { id, agent: 'claude', projectPath, title, start, end, userTurns }
+}
+
+// Keep only small summaries, never transcript bodies. Share pending reads across
+// overlapping requests and apply each caller's time window after parsing.
+const limitRead = createLimiter(4)
+const MAX_SUMMARIES = 4096
+const summaries = new Map<string, { version: string; result: Promise<AgentSession | null> }>()
+
+async function sessionFor(file: string, projectPath: string, since: number | null): Promise<AgentSession | null> {
+  const { size, mtimeMs, ctimeMs } = await fs.promises.stat(file)
+  if (since !== null && mtimeMs < since) return null
+  const version = JSON.stringify([projectPath, size, mtimeMs, ctimeMs])
+  const cached = summaries.get(file)
+  let result = cached?.result
+  summaries.delete(file)
+  if (!result || cached?.version !== version) {
+    result = readClaudeSession(file, projectPath).catch((err) => {
+      if (summaries.get(file)?.result === result) summaries.delete(file)
+      throw err
+    })
+  }
+  if (summaries.size >= MAX_SUMMARIES) summaries.delete(summaries.keys().next().value!)
+  summaries.set(file, { version, result })
+  const session = await result
+  return session && (since === null || session.end >= since) ? session : null
 }
 
 async function listClaudeSessions(
@@ -101,33 +125,12 @@ async function listClaudeSessions(
 
   const out: AgentSession[] = []
 
-  const entries: Array<[string, string]> = []
-  bySlug.forEach((projectPath, slug) => entries.push([slug, projectPath]))
-
-  for (const [slug, projectPath] of entries) {
+  for (const [slug, projectPath] of bySlug) {
     const dir = path.join(root, slug)
-    let names: string[]
-    try {
-      names = fs.readdirSync(dir)
-    } catch {
-      continue
-    }
-
-    const candidates = names
-      .filter((n) => n.endsWith('.jsonl'))
-      .map((n) => path.join(dir, n))
-      .filter((full) => {
-        if (sinceMs === null) return true
-        try {
-          return fs.statSync(full).mtimeMs >= sinceMs
-        } catch {
-          return false
-        }
-      })
-
+    const names = await fs.promises.readdir(dir).catch(() => [])
     const sessions = await Promise.all(
-      candidates.map((full) =>
-        readClaudeSession(full, projectPath, sinceMs).catch(() => null)
+      names.filter((name) => name.endsWith('.jsonl')).map((name) =>
+        limitRead(() => sessionFor(path.join(dir, name), projectPath, sinceMs)).catch(() => null)
       )
     )
     for (const s of sessions) if (s) out.push(s)

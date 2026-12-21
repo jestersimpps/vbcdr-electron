@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { GitBranch as GitBranchIcon, FileDiff, ArrowUp, ArrowDown, TriangleAlert, Bot } from 'lucide-react'
 import { useProjectStore } from '@/stores/project-store'
 import { useGitStore } from '@/stores/git-store'
@@ -10,56 +10,20 @@ import {
   summarizeChangedAreas,
   type WipLlmStatus
 } from '@/lib/work-in-progress'
-import type { AgentSession } from '@/lib/activity-log'
 import { cn } from '@/lib/utils'
 
 interface WorkInProgressProps {
+  latestTitle: Record<string, string>
   onOpenProject: (projectId: string) => void
 }
 
-export function WorkInProgress({ onOpenProject }: WorkInProgressProps): React.ReactElement {
+export function WorkInProgress({ onOpenProject, latestTitle }: WorkInProgressProps): React.ReactElement {
   const projects = useProjectStore((s) => s.projects)
   const statusPerProject = useGitStore((s) => s.statusPerProject)
   const driftPerProject = useGitStore((s) => s.driftPerProject)
   const branchesPerProject = useGitStore((s) => s.branchesPerProject)
-  const loadStatus = useGitStore((s) => s.loadStatus)
   const tabs = useTerminalStore((s) => s.tabs)
   const tabStatuses = useTerminalStore((s) => s.tabStatuses)
-  const [latestTitle, setLatestTitle] = useState<Record<string, string>>({})
-
-  useEffect(() => {
-    for (const project of projects) {
-      void loadStatus(project.id, project.path)
-    }
-  }, [projects, loadStatus])
-
-  useEffect(() => {
-    let cancelled = false
-    const load = async (): Promise<void> => {
-      const sinceIso = new Date(Date.now() - 7 * 86_400_000).toISOString()
-      const sessions = (await window.api.sessionSummary
-        .list(projects.map((p) => p.path), sinceIso)
-        .catch(() => [])) as AgentSession[]
-      if (cancelled) return
-
-      const byPath: Record<string, AgentSession> = {}
-      for (const s of sessions) {
-        const current = byPath[s.projectPath]
-        if (!current || s.end > current.end) byPath[s.projectPath] = s
-      }
-      const map: Record<string, string> = {}
-      for (const p of projects) {
-        const s = byPath[p.path]
-        if (s) map[p.id] = s.title
-      }
-      setLatestTitle(map)
-    }
-    void load()
-    return () => {
-      cancelled = true
-    }
-  }, [projects])
-
   const pathById = useMemo(() => {
     const map: Record<string, string> = {}
     for (const p of projects) map[p.id] = p.path

@@ -645,7 +645,7 @@ export async function getFirstChangedLine(cwd: string, absolutePath: string): Pr
   }
 }
 
-const STATS_FORMAT = ['%H', '%at', '%ae', '%an', '%s'].join('<<SEP>>')
+const STATS_FORMAT = ['%H', '%at', '%ct', '%ae', '%an', '%s'].join('<<SEP>>')
 
 export async function getCommitsSince(cwd: string, sinceIso: string | null): Promise<StatsCommit[]> {
   try {
@@ -655,10 +655,11 @@ export async function getCommitsSince(cwd: string, sinceIso: string | null): Pro
     if (!raw) return []
 
     return raw.split('\n').map((line) => {
-      const [hash, tsRaw, authorEmail, authorName, message] = line.split('<<SEP>>')
+      const [hash, tsRaw, committedAt, authorEmail, authorName, message] = line.split('<<SEP>>')
       return {
         hash,
         timestamp: parseInt(tsRaw, 10) * 1000,
+        committedAt: parseInt(committedAt, 10) * 1000,
         authorEmail: authorEmail ?? '',
         authorName: authorName ?? '',
         message: message ?? ''

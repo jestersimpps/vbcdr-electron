@@ -42,6 +42,7 @@ import {
   type HistoryView
 } from '@/lib/statistics-helpers'
 import type { StatsCommit, LanguageTally } from '@/models/types'
+import { readProjects } from '@/lib/project-reads'
 import { Section, Kpi, Card } from '@/components/ui/StatBlocks'
 import { HistoricalWorkCard } from '@/components/statistics/HistoricalWorkCard'
 import { Heatmap } from '@/components/statistics/Heatmap'
@@ -72,7 +73,7 @@ interface StatsProject {
 export function Statistics(): React.ReactElement {
   const projects = useProjectStore((s) => s.projects)
   const loadProjects = useProjectStore((s) => s.loadProjects)
-  const range = useStatsStore((s) => s.range)
+  const storedRange = useStatsStore((s) => s.range)
   const gapMinutes = useStatsStore((s) => s.gapMinutes)
   const leadInMinutes = useStatsStore((s) => s.leadInMinutes)
   const includeAllAuthors = useStatsStore((s) => s.includeAllAuthors)
@@ -92,12 +93,13 @@ export function Statistics(): React.ReactElement {
   const [data, setData] = useState<ProjectData[]>([])
   const [activity, setActivity] = useState<ActivitySessionInput[]>([])
   const [loading, setLoading] = useState(false)
-  const [archivedProjects, setArchivedProjects] = useState<ArchivedProjectInfo[]>([])
+  const [archives, setArchivedProjects] = useState<ArchivedProjectInfo[] | null>(null)
+  const archivedProjects = useMemo(() => archives ?? [], [archives])
 
   useEffect(() => {
     let cancelled = false
     const load = async (): Promise<void> => {
-      const rows = (await window.api.projects.listArchived()) as ArchivedProjectInfo[]
+      const rows = (await window.api.projects.listArchived().catch(() => [])) as ArchivedProjectInfo[]
       if (!cancelled) setArchivedProjects(rows)
     }
     load()
@@ -125,7 +127,6 @@ export function Statistics(): React.ReactElement {
   const [historyMetric, setHistoryMetric] = useState<HistoryMetric>('hours')
   const [historyView, setHistoryView] = useState<HistoryView>('timeline')
   const [historyProjectId, setHistoryProjectId] = useState<string | null>(null)
-  const [historyCommits, setHistoryCommits] = useState<ProjectCommits[]>([])
   const [historyActivity, setHistoryActivity] = useState<ActivitySessionInput[]>([])
   const [historyFromMs, setHistoryFromMs] = useState<number | null>(() => {
     const d = new Date()
@@ -144,131 +145,74 @@ export function Statistics(): React.ReactElement {
     [historyWindow, historyFromMs, historyToMs]
   )
 
+  const range: TimeRange['key'] =
+    historyWindow === 'today' ? 'today'
+    : historyWindow === 'last7' || historyWindow === 'week' ? 'week'
+    : historyWindow === 'month' ? 'month'
+    : historyWindow === 'year' ? 'ytd'
+    : 'all'
   useEffect(() => {
-    const mapped: TimeRange['key'] =
-      historyWindow === 'today' ? 'today'
-      : historyWindow === 'last7' ? 'week'
-      : historyWindow === 'week' ? 'week'
-      : historyWindow === 'month' ? 'month'
-      : historyWindow === 'year' ? 'ytd'
-      : 'all'
-    if (mapped !== range) setRange(mapped)
-  }, [historyWindow, range, setRange])
+    if (range !== storedRange) setRange(range)
+  }, [range, storedRange, setRange])
+
+  // The timeline and summary usually cover the same period. Fetch the wider
+  // window once for custom ranges and apply the narrower cutoff locally.
+  const summaryStart = rangeStartMs(range)
+  const historyStart = currentHistoryRange.start
+  const earliest = summaryStart === null ? null : Math.min(summaryStart, historyStart)
 
   useEffect(() => {
+    if (!archives) return
     let cancelled = false
     const load = async (): Promise<void> => {
       setLoading(true)
-      const sinceMs = rangeStartMs(range)
-      const sinceIso = sinceMs === null ? null : new Date(sinceMs).toISOString()
-      const results = await Promise.all(
-        allStatsProjects.map(async (p) => {
-          try {
-            const isRepo = await window.api.git.isRepo(p.path)
-            if (!isRepo) return null
-            const [commits, languages, userEmail] = await Promise.all([
-              window.api.git.commitsSince(p.path, sinceIso),
-              window.api.git.languageTally(p.path),
-              window.api.git.userEmail(p.path)
-            ])
-            return {
-              projectId: p.id,
-              projectName: p.archived ? `${p.name} (archived)` : p.name,
-              commits,
-              languages,
-              userEmail
-            }
-          } catch {
-            return null
-          }
-        })
-      )
+      const sinceIso = earliest === null ? null : new Date(earliest).toISOString()
+      const results = await readProjects(allStatsProjects, () => cancelled, async (p): Promise<ProjectData> => {
+        const [commits, languages, userEmail] = await Promise.all([
+          window.api.git.commitsSince(p.path, sinceIso),
+          window.api.git.languageTally(p.path),
+          window.api.git.userEmail(p.path)
+        ])
+        return {
+          projectId: p.id,
+          projectName: p.archived ? `${p.name} (archived)` : p.name,
+          commits,
+          languages,
+          userEmail
+        }
+      })
       if (cancelled) return
-      setData(results.filter((r): r is ProjectData => r !== null))
+      setData(results)
       setLoading(false)
     }
-    load()
-    return () => {
-      cancelled = true
-    }
-  }, [allStatsProjects, range])
+    void load()
+    return () => { cancelled = true }
+  }, [allStatsProjects, archives, earliest])
 
   useEffect(() => {
+    if (!archives) return
     if (source === 'commits') {
       setActivity([])
-      return
-    }
-    let cancelled = false
-    const load = async (): Promise<void> => {
-      const sinceMs = rangeStartMs(range)
-      const sinceIso = sinceMs === null ? null : new Date(sinceMs).toISOString()
-      const sessions = await window.api.activity.allSessions(sinceIso, idleMinutes)
-      if (cancelled) return
-      setActivity(sessions as ActivitySessionInput[])
-    }
-    load()
-    return () => {
-      cancelled = true
-    }
-  }, [range, source, idleMinutes, allStatsProjects])
-
-  useEffect(() => {
-    let cancelled = false
-    const load = async (): Promise<void> => {
-      const sinceIso = new Date(currentHistoryRange.start).toISOString()
-      const results = await Promise.all(
-        allStatsProjects.map(async (p) => {
-          try {
-            const isRepo = await window.api.git.isRepo(p.path)
-            if (!isRepo) return null
-            const [commits, userEmail] = await Promise.all([
-              window.api.git.commitsSince(p.path, sinceIso) as Promise<StatsCommit[]>,
-              window.api.git.userEmail(p.path) as Promise<string>
-            ])
-            return {
-              projectId: p.id,
-              projectName: p.archived ? `${p.name} (archived)` : p.name,
-              commits,
-              userEmail
-            }
-          } catch {
-            return null
-          }
-        })
-      )
-      if (cancelled) return
-      const filtered = results.filter((r): r is NonNullable<typeof r> => r !== null)
-      setHistoryCommits(
-        filtered.map((r) => ({
-          projectId: r.projectId,
-          projectName: r.projectName,
-          commits: includeAllAuthors ? r.commits : r.commits.filter((c: StatsCommit) => c.authorEmail === r.userEmail)
-        }))
-      )
-    }
-    load()
-    return () => {
-      cancelled = true
-    }
-  }, [allStatsProjects, currentHistoryRange.start, includeAllAuthors])
-
-  useEffect(() => {
-    if (source === 'commits') {
       setHistoryActivity([])
       return
     }
     let cancelled = false
-    const load = async (): Promise<void> => {
-      const sinceIso = new Date(currentHistoryRange.start).toISOString()
-      const sessions = await window.api.activity.allSessions(sinceIso, idleMinutes)
+    const read = (start: number | null): Promise<ActivitySessionInput[]> =>
+      window.api.activity.allSessions(start === null ? null : new Date(start).toISOString(), idleMinutes)
+    const summary = read(summaryStart)
+    const history = summaryStart === historyStart ? summary : read(historyStart)
+    void Promise.all([summary, history]).then(([rows, historyRows]) => {
       if (cancelled) return
-      setHistoryActivity(sessions as ActivitySessionInput[])
-    }
-    load()
-    return () => {
-      cancelled = true
-    }
-  }, [currentHistoryRange.start, source, idleMinutes, allStatsProjects])
+      setActivity(rows)
+      setHistoryActivity(historyRows)
+    }).catch(() => {
+      if (!cancelled) {
+        setActivity([])
+        setHistoryActivity([])
+      }
+    })
+    return () => { cancelled = true }
+  }, [summaryStart, historyStart, source, idleMinutes, archives])
 
   const colorForProject = useMemo(() => {
     const map: Record<string, string> = {}
@@ -288,7 +232,7 @@ export function Statistics(): React.ReactElement {
     return map
   }, [allStatsProjects, palette])
 
-  const filteredCommits = useMemo<ProjectCommits[]>(() => {
+  const authorCommits = useMemo<ProjectCommits[]>(() => {
     return data.map((d) => ({
       projectId: d.projectId,
       projectName: d.projectName,
@@ -297,6 +241,20 @@ export function Statistics(): React.ReactElement {
         : d.commits.filter((c) => c.authorEmail === d.userEmail)
     }))
   }, [data, includeAllAuthors])
+
+  const filteredCommits = useMemo(() => {
+    if (summaryStart === earliest || summaryStart === null) return authorCommits
+    return authorCommits.map((p) => ({
+      ...p, commits: p.commits.filter((c) => (c.committedAt ?? c.timestamp) >= summaryStart)
+    }))
+  }, [authorCommits, summaryStart, earliest])
+
+  const historyCommits = useMemo(() => {
+    if (historyStart === earliest) return authorCommits
+    return authorCommits.map((p) => ({
+      ...p, commits: p.commits.filter((c) => (c.committedAt ?? c.timestamp) >= historyStart)
+    }))
+  }, [authorCommits, historyStart, earliest])
 
   const projectNameById = useMemo<Record<string, string>>(() => {
     const map: Record<string, string> = {}
@@ -701,9 +659,8 @@ export function Statistics(): React.ReactElement {
                       <button
                         onClick={async () => {
                           await window.api.projects.unarchive(a.id)
+                          setArchivedProjects(null)
                           await loadProjects()
-                          const rows = (await window.api.projects.listArchived()) as ArchivedProjectInfo[]
-                          setArchivedProjects(rows)
                         }}
                         className="rounded border border-zinc-700 px-2 py-0.5 text-micro text-zinc-300 hover:border-zinc-500 hover:text-zinc-100"
                       >

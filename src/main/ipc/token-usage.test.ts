@@ -13,11 +13,11 @@ vi.mock('@main/services/token-usage-service', () => ({
   getEvents: (...args: unknown[]) => getEvents(...args)
 }))
 
-const readTranscriptUsage = vi.fn(() => null)
+const readSession = vi.fn(() => null)
 const getPtySpawnTime = vi.fn<(tabId: string) => number | null>(() => null)
 
-vi.mock('@main/services/transcript-usage-service', () => ({
-  readTranscriptUsage: (...args: unknown[]) => readTranscriptUsage(...(args as []))
+vi.mock('@main/services/session-reader', () => ({
+  readSession: (...args: unknown[]) => readSession(...(args as []))
 }))
 
 vi.mock('@main/services/pty-manager', () => ({
@@ -34,7 +34,7 @@ beforeEach(async () => {
   resetTabTokenTracking.mockClear()
   getDailyUsage.mockReset().mockReturnValue([])
   getEvents.mockReset().mockReturnValue([])
-  readTranscriptUsage.mockReset().mockReturnValue(null)
+  readSession.mockReset().mockReturnValue(null)
   getPtySpawnTime.mockReset().mockReturnValue(null)
   const { registerTokenUsageHandlers } = await import('./token-usage')
   registerTokenUsageHandlers()
@@ -55,12 +55,12 @@ describe('token-usage ipc', () => {
     getPtySpawnTime.mockReturnValue(12345)
     await invoke(registry, 'token-usage:context', '/some/cwd', 'tab1')
     expect(getPtySpawnTime).toHaveBeenCalledWith('tab1')
-    expect(readTranscriptUsage).toHaveBeenCalledWith('/some/cwd', 12345)
+    expect(readSession).toHaveBeenCalledWith({ kind: 'usage', cwd: '/some/cwd', start: 12345, provider: undefined })
   })
 
   it('reads transcript usage without spawn time when no tab is given', async () => {
     await invoke(registry, 'token-usage:context', '/some/cwd')
-    expect(readTranscriptUsage).toHaveBeenCalledWith('/some/cwd', null)
+    expect(readSession).toHaveBeenCalledWith({ kind: 'usage', cwd: '/some/cwd', start: null, provider: undefined })
   })
 
   it('reads daily usage via getDailyUsage with the provided sinceIso', async () => {

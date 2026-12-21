@@ -1,4 +1,4 @@
-import { MicVAD } from '@ricky0123/vad-web'
+import type { MicVAD } from '@ricky0123/vad-web'
 // vad-web fetches `<onnxWASMBasePath>ort-wasm-simd-threaded.mjs`, and that loader
 // then fetches its sibling `.wasm` by an EXACT hardcoded name. MicVAD likewise
 // builds `<baseAssetPath>silero_vad_v5.onnx` and `<baseAssetPath>vad.worklet.bundle.min.js`
@@ -42,6 +42,7 @@ export class SileroVad {
     }
 
     try {
+      const { MicVAD } = await import('@ricky0123/vad-web')
       this.vad = await MicVAD.new({
         model: 'v5',
         // Both paths must be app-local: the defaults resolve to "/" (CDN-style),

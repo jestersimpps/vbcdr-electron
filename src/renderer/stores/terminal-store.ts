@@ -278,7 +278,8 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
     // The agent's own title is the best ticket title we get; the tab keeps its stage prefix.
     const ticketTitle = ticket ? cleanAgentTitle(title) : title
     const tabTitle = ticket ? `${stageLabelFor(ticket)} · ${title}` : title
-    if (ticket) useSdlcStore.getState().patchTicket(ticket.id, { title: ticketTitle })
+    if (ticket && ticket.title !== ticketTitle) useSdlcStore.getState().patchTicket(ticket.id, { title: ticketTitle })
+    if (!tab || tab.title === tabTitle) return
     set((state) => ({
       tabs: state.tabs.map((t) => (t.id === tabId ? { ...t, title: tabTitle } : t))
     }))
@@ -347,6 +348,7 @@ export const useTerminalStore = create<TerminalStore>((set, get) => ({
   },
 
   setTokenUsage: (tabId: string, tokens: number) => {
+    if (get().tokenUsagePerTab[tabId] === tokens) return
     set((state) => ({
       tokenUsagePerTab: { ...state.tokenUsagePerTab, [tabId]: tokens }
     }))

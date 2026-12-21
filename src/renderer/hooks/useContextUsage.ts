@@ -12,16 +12,23 @@ export function useContextUsage(
   useEffect(() => {
     if (!tabId || !cwd) return
     let cancelled = false
+    let polling = false
+    let lastRecorded: number | undefined
 
     const poll = async (): Promise<void> => {
+      if (polling) return
+      polling = true
       const providerId = providerIdForTab(tabId)
       const provider = providerId === 'codex' ? 'codex' : 'claude'
-      const usage = await window.api.tokenUsage.context(cwd, tabId, provider)
+      const usage = await window.api.tokenUsage.context(cwd, tabId, provider).catch(() => null)
+      polling = false
       if (cancelled || !usage) return
       markTranscriptDriven(tabId)
       useTerminalStore.getState().setTokenUsage(tabId, usage.contextTokens)
-      if (projectId) {
-        window.api.tokenUsage.record(tabId, projectId, usage.contextTokens, provider)
+      if (projectId && lastRecorded !== usage.contextTokens) {
+        lastRecorded = usage.contextTokens
+        void window.api.tokenUsage.record(tabId, projectId, usage.contextTokens, provider)
+          .catch(() => { lastRecorded = undefined })
       }
     }
 

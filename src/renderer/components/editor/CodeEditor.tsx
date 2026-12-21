@@ -99,7 +99,7 @@ export function CodeEditor({ projectId }: { projectId: string }): React.ReactEle
   const openFiles = useEditorStore((s) => s.statePerProject[projectId]?.openFiles ?? EMPTY_FILES)
   const activeFilePath = useEditorStore((s) => s.statePerProject[projectId]?.activeFilePath ?? null)
   const gitStatusMap = useGitStore((s) => s.statusPerProject[projectId])
-  const { setActiveFile, closeFile, editFileContent, reorderFiles } = useEditorStore()
+  const { setActiveFile, closeFile, editFileContent, reorderFiles } = useEditorStore.getState()
   const [showSaved, setShowSaved] = useState(false)
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const autosaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -113,12 +113,6 @@ export function CodeEditor({ projectId }: { projectId: string }): React.ReactEle
     setShowSaved(true)
     savedTimer.current = setTimeout(() => setShowSaved(false), 1500)
   }, [])
-
-  useEffect(() => {
-    return window.api.fs.onFileChanged((path, content) => {
-      useEditorStore.getState().updateFileContent(path, content)
-    })
-  }, [projectId])
 
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null)
   const formatOnSaveRef = useRef(formatOnSave)

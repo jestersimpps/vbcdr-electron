@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
@@ -63,12 +63,13 @@ const terminalsMap = new Map<string, TerminalEntry>()
 const ACTIVITY_DEBOUNCE_MS = 1000
 const activityLastSent = new Map<string, number>()
 
-function recordActivityDebounced(projectId: string, kind: 'i' | 'o'): void {
+function recordActivityDebounced(projectId: string, kind: 'i' | 'o', output?: string): void {
   if (!projectId) return
   const key = `${projectId}:${kind}`
   const now = Date.now()
   const last = activityLastSent.get(key) ?? 0
   if (now - last < ACTIVITY_DEBOUNCE_MS) return
+  if (output !== undefined && !isMeaningfulOutput(output)) return
   activityLastSent.set(key, now)
   window.api.activity.record(projectId, kind)
 }
@@ -117,7 +118,7 @@ async function openPathFromTerminal(
   }
 }
 
-export function TerminalInstance({ tabId, projectId, cwd, initialCommand }: TerminalInstanceProps): React.ReactElement {
+export const TerminalInstance = memo(function TerminalInstance({ tabId, projectId, cwd, initialCommand }: TerminalInstanceProps): React.ReactElement {
   const containerRef = useRef<HTMLDivElement>(null)
   const [isDragOver, setIsDragOver] = useState(false)
   const [thumbSrc, setThumbSrc] = useState<string | null>(null)
@@ -261,16 +262,18 @@ export function TerminalInstance({ tabId, projectId, cwd, initialCommand }: Term
 
 
       const onIncomingData = (data: string): void => {
-        if (isMeaningfulOutput(data)) recordActivityDebounced(projectId, 'o')
+        recordActivityDebounced(projectId, 'o', data)
         try {
           const buf = terminal.buffer.active
           const atBottom = buf.baseY - buf.viewportY <= 1
-          // terminal.element is re-parented on tab remount; the original container div is not
-          const hidden = (terminal.element?.offsetParent ?? null) === null
-          const autoScroll = useTerminalStore.getState().isAutoScroll(tabId)
-          terminal.write(data, () => {
-            if (autoScroll && (atBottom || hidden)) terminal.scrollToBottom()
-          })
+          // Only a scrolled-back tab needs a layout check. Reading offsetParent on
+          // every PTY packet forces Chromium to flush pending layout changes.
+          const follow = useTerminalStore.getState().isAutoScroll(tabId) &&
+            (atBottom || terminal.element?.offsetParent == null)
+          terminal.write(data, follow ? () => {
+            const current = terminal.buffer.active
+            if (current.viewportY < current.baseY) terminal.scrollToBottom()
+          } : undefined)
         } catch {
           return
         }
@@ -279,7 +282,9 @@ export function TerminalInstance({ tabId, projectId, cwd, initialCommand }: Term
         if (!entry) return
 
         if (isLlm) {
-          entry.recentOutputTail = (entry.recentOutputTail + data).slice(-PROMPT_TAIL_MAX_CHARS)
+          entry.recentOutputTail = data.length >= PROMPT_TAIL_MAX_CHARS
+            ? data.slice(-PROMPT_TAIL_MAX_CHARS)
+            : (entry.recentOutputTail + data).slice(-PROMPT_TAIL_MAX_CHARS)
           const promptNow = looksLikeInteractivePrompt(entry.recentOutputTail)
           useTerminalStore.getState().setPromptDetected(tabId, promptNow)
         }
@@ -364,8 +369,6 @@ export function TerminalInstance({ tabId, projectId, cwd, initialCommand }: Term
 
         terminal.open(el)
 
-
-        terminal.registerLinkProvider
 
         terminal.registerLinkProvider({
           provideLinks: (lineNumber, callback) => {
@@ -614,7 +617,7 @@ export function TerminalInstance({ tabId, projectId, cwd, initialCommand }: Term
       ) : null}
     </div>
   )
-}
+})
 
 /**
  * Whether a fit would actually change the terminal grid.
